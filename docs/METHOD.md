@@ -182,9 +182,7 @@ the inference graph is that of S3x.
   seed), runs on each training batch. With $A$ the P4 / P5 anchors whose centre lies inside a ground-truth box at least
   64 px tall, the loss adds $\lambda L_{\mathrm{KD}}$ with $\lambda = 1$ to the class loss, where
 
-  $$
-  L_{\mathrm{KD}} = \frac{1}{N} \sum_{a \in A} \sum_{c} \mathrm{BCE}\big(\sigma(s_{a,c}),\ \sigma(t_{a,c})\big),
-  $$
+  $\displaystyle L_{\mathrm{KD}} = \frac{1}{N} \sum_{a \in A} \sum_{c} \mathrm{BCE}\big(\sigma(s_{a,c}),\ \sigma(t_{a,c})\big),$
 
   $s$ and $t$ are the student's and the teacher's class logits, $\sigma$ the sigmoid and $N$ the class
   loss's normaliser (the sum of target scores). P4 and P5 have the same grid in plain YOLOv8n and S3x, so the anchors
