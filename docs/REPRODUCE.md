@@ -7,7 +7,8 @@ input size, for example 416 x 320. The [README](../README.md) explains these ter
 There are three levels, from the cheapest to the full pipeline:
 
 1. **Tables from the shipped statistics**: takes minutes on a CPU and needs no dataset.
-2. **Evaluate the release weights**: needs one GPU and the DSEC, MOT17 or HIT-UAV data.
+2. **Evaluate the release weights**: needs one GPU and the DSEC, MOT17 or HIT-UAV data. No KITTI-trained weights are
+   released, so the KITTI results need training: see [KITTI: range study and S3x-v2](#kitti-range-study-and-s3x-v2).
 3. **Full pipeline per arm**: train, export the detections, track, evaluate and compare. An arm is one detector
    variant, for example YOLOv8n + S3x on the 416 x 320 canvas, trained with several seeds.
 
@@ -182,6 +183,70 @@ python -B scripts/evaluate_hituav.py --table  # results/HITUAV.md from the shipp
   videos, whose folder is set by `data.hituav_videos` in `configs/paths.yaml`.
 - Jetson Orin Nano latency: [`deploy/jetson/README.md`](../deploy/jetson/README.md). Export the detectors to ONNX on the
   PC, run `bench.sh` on the Jetson to build and time the TensorRT engines, then run `parse_results.py` back on the PC.
+
+## KITTI: range study and S3x-v2
+
+KITTI tracking ([`DATA.md`](DATA.md)) is trained in two folds, so each arm and seed needs two runs, `--split A` and
+`--split B`. Run tags are `kitti_v8n_<variant>fold<A|B>_s<seed>`, with these variants:
+
+| variant | `--family` | model | `--teacher` |
+|---|---|---|---|
+| `640` | `yolov8n` | plain YOLOv8n | |
+| `640s3x` | `yolov8n_s3x` | S3x | |
+| `640s3xv2` | `yolov8n_s3x_v2` | S3x-v2 | needed |
+| `640s3xp3damp` | `yolov8n_s3x_p3damp` | ablation: S3x with damping alone | |
+| `640s3xnearkd` | `yolov8n_s3x_nearkd` | ablation: S3x with near-range KD alone | needed |
+| `640p3damp` | `yolov8n_p3damp` | control: plain with damping | |
+| `640p3dampnearkd` | `yolov8n_p3damp_nearkd` | control: plain with the S3x-v2 recipe | needed |
+
+The teacher is the plain run (`640`) of the same fold and seed, so train that one first. The canvas, 192 x 640, and
+the 36 epochs per fold are the defaults. `<runs>` below is `outputs.runs` of `configs/paths.yaml`.
+
+```bash
+# seed 2 of S3x-v2: the plain teacher of each fold first, then S3x-v2 taught by it.
+# Repeat for the arms of results/V2.md, each with seeds 2-5 (seeds 6-7 for section 5).
+python -B scripts/train.py --family yolov8n --data kitti --split A --name kitti_v8n_640foldA_s2 --seed 2
+python -B scripts/train.py --family yolov8n --data kitti --split B --name kitti_v8n_640foldB_s2 --seed 2
+python -B scripts/train.py --family yolov8n_s3x_v2 --data kitti --split A --name kitti_v8n_640s3xv2foldA_s2 --seed 2 \
+       --teacher <runs>/kitti_v8n_640foldA_s2/last.pth
+python -B scripts/train.py --family yolov8n_s3x_v2 --data kitti --split B --name kitti_v8n_640s3xv2foldB_s2 --seed 2 \
+       --teacher <runs>/kitti_v8n_640foldB_s2/last.pth
+
+# range study of plain YOLOv8n and S3x (results/KITTI.md)
+python -B scripts/range_kitti.py select
+python -B scripts/range_kitti.py floor
+for step in pool track hota range stats; do python -B scripts/range_kitti.py $step --seeds 2 3 4 5; done
+
+# S3x-v2, its ablations and controls (results/V2.md, section 4; one threshold: the "base" columns)
+S=2,3,4,5
+ARMS="--arm plain=640:$S --arm v1=640s3x:$S --arm damp=640s3xp3damp:$S --arm kd=640s3xnearkd:$S --arm v2=640s3xv2:$S
+      --arm pdamp=640p3damp:$S --arm ctrl=640p3dampnearkd:$S"
+PAIRS="--pair v2,plain --pair v2,v1 --pair v2,damp --pair v2,kd --pair v2,ctrl --pair ctrl,plain --pair v1,plain
+       --pair damp,v1 --pair kd,v1 --pair v2+level,v2"
+for step in export scale track eval select range; do python -B scripts/level_threshold.py $step --data kitti $ARMS; done
+python -B scripts/level_threshold.py stats --data kitti $ARMS $PAIRS
+# the same with OC-SORT (export and scale are shared; its files end in _ocsort)
+for step in track eval select range; do python -B scripts/level_threshold.py $step --data kitti --tracker ocsort $ARMS; done
+python -B scripts/level_threshold.py stats --data kitti --tracker ocsort $ARMS $PAIRS
+```
+
+- Run `range_kitti.py select` before `level_threshold.py range`. It chooses, per fold and on the training sequences'
+  GT boxes, the position cue (box height, bottom edge, or both fused; [`results/KITTI.md`](../results/KITTI.md)) and
+  the filter settings that both scripts use.
+- DSEC rows of S3x-v2 (`results/V2.md`, section 6). S3x-v2 was trained with seeds 0–2, the ablations and the damping
+  control with seeds 0 and 1.
+  - Train `dsec_v8n_416s3xv2_s<seed>` with `--family yolov8n_s3x_v2 --data dsec`. Its `--teacher` is the plain DSEC
+    run of the same seed, `<runs>/dsec_v8n_416_s<seed>/last.pth`. For seed 0, the release file
+    `release_assets/yolov8n_plain_dsec_416x320_s0.pt` works as well.
+  - The ablation runs are `dsec_v8n_416s3xp3damp_s<seed>` and `dsec_v8n_416s3xnearkd_s<seed>`, and the damping
+    control is `dsec_v8n_416p3damp_s<seed>`.
+  - Export, track, evaluate and extract the statistics as in section 3, then compare S3x-v2 with S3x:
+    `scripts/compare.py --one dsec v8n 416s3xv2 416s3x`. The shipped `results/stats/dsec` already holds these
+    statistics.
+- The per-level threshold (`efpmot.track.levels`) divides P4 / P5 scores by r, so those levels get a lower threshold.
+  It needs detections that carry their head level (`scripts/export_dets.py --with_level`) and
+  `scripts/track.py --level_r R`. S3x-v2 does not use it; the `v2+level` pair above only measures what it would add
+  (`results/V2.md`, section 3).
 
 ## Determinism
 

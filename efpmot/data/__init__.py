@@ -16,11 +16,12 @@ import importlib
 from .common import BDD_CLASSES, CAR, PED, iou_matrix, letterbox  # noqa: F401
 from .pairs import FramePairs  # noqa: F401
 
-_MODULES = {"dsec": "dsec", "mot17": "mot17", "visdrone": "visdrone", "bdd": "bdd", "hituav": "hituav"}
+_MODULES = {"dsec": "dsec", "mot17": "mot17", "visdrone": "visdrone", "bdd": "bdd", "hituav": "hituav", "kitti": "kitti"}
+SPLIT_DATASETS = ("hituav", "kitti")   # datasets whose training set depends on a split / fold
 
 
 def get(dataset: str):
-    """dataset key -> module efpmot.data.<dsec | mot17 | visdrone | bdd | hituav>"""
+    """dataset key -> module efpmot.data.<dsec | mot17 | visdrone | bdd | hituav | kitti>"""
     if dataset not in _MODULES:
         raise ValueError(f"unknown dataset {dataset!r}; choose from {sorted(_MODULES)}")
     return importlib.import_module(f"{__name__}.{_MODULES[dataset]}")
@@ -29,13 +30,18 @@ def get(dataset: str):
 def train_dataset(dataset: str, size_hw, stride: int | None = None, split: str | None = None) -> FramePairs:
     """the training set of each dataset: dsec = split 'train', every stride-th labelled frame (default 2); visdrone = all
     train sequences, stride default 1; mot17 = the 7 training halves; bdd = the 35k detection subset (stride unused);
-    hituav = the train part of split (official | recA | recB | altLH, default official), single images (load_prev False)"""
+    hituav = the train part of split (official | recA | recB | altLH, default official), single images (load_prev False);
+    kitti = every frame of the train part of fold split (A | B, required)"""
     m = get(dataset)
     size_hw = tuple(size_hw)
-    if split is not None and dataset != "hituav":
-        raise ValueError(f"split is a HIT-UAV option (dataset {dataset!r})")
+    if split is not None and dataset not in SPLIT_DATASETS:
+        raise ValueError(f"split is a HIT-UAV / KITTI option (dataset {dataset!r})")
     if dataset == "hituav":
         return m.HituavImages(size_hw=size_hw, train=True, split=split or "official")
+    if dataset == "kitti":
+        if split is None:
+            raise ValueError("KITTI training needs split A or B (the fold)")
+        return m.KittiPairs(m.fold_seqs(split, "train"), size_hw, train=True)
     if dataset == "dsec":
         return m.DsecPairs(m.split_seqs("train"), size_hw, train=True, stride=2 if stride is None else stride)
     if dataset == "visdrone":

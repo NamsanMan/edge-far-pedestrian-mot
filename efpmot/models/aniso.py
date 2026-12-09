@@ -201,6 +201,11 @@ class AnisoV8Loss(v8DetectionLoss):
                     st4=st4, target_bboxes=target_bboxes, target_scores=target_scores, fg_mask=fg_mask,
                     target_gt_idx=target_gt_idx, gt_bboxes=gt_bboxes, gt_labels=gt_labels)
 
+    def extra_cls_loss(self, feats, r):
+        """hook for subclasses: an extra class-loss term, summed over anchors and normalised here like the BCE (by the
+        sum of target scores) before the class gain; None = nothing added"""
+        return None
+
     def __call__(self, preds, batch):
         loss = torch.zeros(3, device=self.device)  # box, cls, dfl
         feats = preds[1] if isinstance(preds, tuple) else preds
@@ -210,6 +215,9 @@ class AnisoV8Loss(v8DetectionLoss):
         batch_size = pred_scores.shape[0]
         target_scores_sum = max(target_scores.sum(), 1)
         loss[1] = self.bce(pred_scores, target_scores.to(dtype)).sum() / target_scores_sum  # BCE
+        extra = self.extra_cls_loss(feats, r)   # None here; S3x-v2 adds its near-range KD (efpmot.models.v2)
+        if extra is not None:
+            loss[1] = loss[1] + extra / target_scores_sum
         if fg_mask.sum():
             st4, tb = r["st4"], r["target_bboxes"]
             weight = target_scores.sum(-1)[fg_mask].unsqueeze(-1)

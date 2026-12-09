@@ -3,11 +3,12 @@
 """Export the detection cache of a trained detector on the evaluation frames of a dataset.
 
     python -B scripts/export_dets.py --data dsec --name dsec_v8n_416s3x_s0 [--family yolov8n_s3x] [--hw 320 416]
-           [--weights PATH] [--device cuda] [--seqs SEQ ...]
+           [--weights PATH] [--device cuda] [--seqs SEQ ...] [--with_level]
 
 --weights defaults to <runs>/<name>/last.pth, else the release file of that run tag (release_assets/, efpmot.release).
 --family / --hw default to the training args of the checkpoint or, for a release file, to its entry in efpmot.release. --seqs restricts the export to some evaluation sequences
-(quick checks). Writes <cache>/<name>/<data>/<seq>.npz.
+(quick checks). --with_level adds a 7th column, the head level of each detection (0 = P3, 1 = P4, 2 = P5), for the
+per-level threshold (efpmot.track.levels). Writes <cache>/<name>/<data>/<seq>.npz.
 """
 import argparse
 import os
@@ -41,6 +42,7 @@ def main():
     ap.add_argument("--weights", default=None, help="checkpoint (default <runs>/<name>/last.pth)")
     ap.add_argument("--device", default="cuda", help="cuda (FP16, as the published caches) or cpu (FP32)")
     ap.add_argument("--seqs", nargs="*", default=None, help="only these evaluation sequences (default: all)")
+    ap.add_argument("--with_level", action="store_true", help="add the head level of each detection as a 7th column (per-level threshold)")
     a = ap.parse_args()
     w = a.weights or checkpoint_for(a.name) or os.path.join(paths.require("outputs.runs"), a.name, "last.pth")
     meta = checkpoint_meta(w)
@@ -49,9 +51,9 @@ def main():
     if family is None or hw is None:
         ap.error(f"{w} records no family / hw: pass --family and --hw")
     print("config:", dict(data=a.data, name=a.name, family=family, hw=list(hw), weights=w, device=a.device,
-                          seqs=a.seqs or "all"), flush=True)
+                          seqs=a.seqs or "all", with_level=a.with_level), flush=True)
     ad = build(family, 8, w)
-    print("cache:", export_dets(ad, a.name, a.data, tuple(hw), device=a.device, seqs=a.seqs), flush=True)
+    print("cache:", export_dets(ad, a.name, a.data, tuple(hw), device=a.device, seqs=a.seqs, with_level=a.with_level), flush=True)
 
 
 if __name__ == "__main__":

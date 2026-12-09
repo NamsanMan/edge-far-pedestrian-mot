@@ -1,12 +1,14 @@
-# Model card: edge-far-pedestrian-mot detectors (efpmot 0.2.0)
+# Model card: edge-far-pedestrian-mot detectors (efpmot 0.3.0)
 
-Eight YOLOv8n detectors trained to find far, small people at the low input resolutions used on edge devices. They come
+Nine YOLOv8n detectors trained to find far, small people at the low input resolutions used on edge devices. Eight come
 in pairs of one unmodified ("plain") YOLOv8n and one **YOLOv8n + S3x**, the main model of this project. There is one
 pair for each of DSEC (driving) and MOT17 (street scenes), evaluated on tracking, and one for each of the two folds of
 HIT-UAV, the thermal drone dataset of the Thermal Watch app (`apps/thermal_watch`). The HIT-UAV folds are
 recording-disjoint: no recording appears in both the training and the test part of a fold. S3x changes four strides
 inside YOLOv8n and adds no new operator. Its P3 grid, the finest grid of prediction points, keeps stride 8 vertically
-but uses stride 4 horizontally: the grid becomes anisotropic, with twice as many columns, at about +11 % FLOPs.
+but uses stride 4 horizontally: the grid becomes anisotropic, with twice as many columns, at about +11 % FLOPs. The
+ninth file, new in 0.3.0, is **S3x-v2** for DSEC: the S3x network trained with P3 gradient damping and near-range
+distillation from the plain DSEC file (`results/V2.md`).
 Author: In Ho Jeung.
 
 ## Files
@@ -15,6 +17,7 @@ Author: In Ho Jeung.
 |---|---|---|---|---|---|---|---|
 | `yolov8n_plain_dsec_416x320_s0.pt` | `dsec_v8n_416_s0` | `yolov8n` | DSEC-Det train | 320 x 416 | 6 | 3.01 M | 2.67 |
 | `yolov8n_s3x_dsec_416x320_s0.pt` | `dsec_v8n_416s3x_s0` | `yolov8n_s3x` | DSEC-Det train | 320 x 416 | 6 | 2.92 M | 2.96 |
+| `yolov8n_s3x_v2_dsec_416x320_s0.pt` | `dsec_v8n_416s3xv2_s0` | `yolov8n_s3x_v2` | DSEC-Det train | 320 x 416 | 6 | 2.92 M | 2.96 |
 | `yolov8n_plain_mot17_416x256_s0.pt` | `mot_v8n_416_s0` | `yolov8n` | MOT17 train, first halves | 256 x 416 | 55 | 3.01 M | 2.13 |
 | `yolov8n_s3x_mot17_416x256_s0.pt` | `mot_v8n_416s3x_s0` | `yolov8n_s3x` | MOT17 train, first halves | 256 x 416 | 55 | 2.92 M | 2.36 |
 | `yolov8n_plain_hituav-recA_416x320_s0.pt` | `hit_v8n_416recA_s0` | `yolov8n` | HIT-UAV fold recA, train part (1,263 images) | 320 x 416 | 116 | 3.01 M | 2.67 |
@@ -63,6 +66,10 @@ boxes, scores = ad.infer(x)   # x: float [B, 3, 320, 416], BGR 0..255, letterbox
   threshold (`efpmot.release.RELEASES[...]["thr"]`, listed in the HIT-UAV table below) as the ByteTrack track
   threshold.
 - **ONNX / TensorRT.** `deploy/jetson/export_onnx.py` exports the raw head output, before NMS (opset 17).
+- **S3x-v2 file.** It has the S3x graph and state-dict keys, so it also loads with `build("yolov8n_s3x", 8, ...)`. P3
+  gradient damping and the distillation act only in training, and the detections are tracked as exported, with one
+  tracker threshold for every level. Its teacher was `yolov8n_plain_dsec_416x320_s0.pt`
+  (`efpmot.release.RELEASES[...]["teacher"]`), needed only to retrain it.
 
 ## Evaluation
 
@@ -75,8 +82,10 @@ sequences (leave-one-sequence-out). "thr 0.5" is a fixed threshold of 0.5 for ev
 |---|---|---|---|---|---|---|
 | `yolov8n_plain_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | pedestrian | 27.69 | 26.67 | 28.63 | 28.63 |
 | `yolov8n_s3x_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | pedestrian | 33.43 | 33.16 | 33.59 | 33.59 |
+| `yolov8n_s3x_v2_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | pedestrian | 33.07 | 32.53 | 33.07 | 33.07 |
 | `yolov8n_plain_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | car | 52.43 | 52.79 | 56.14 | 55.90 |
 | `yolov8n_s3x_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | car | 54.96 | 54.21 | 57.98 | 55.54 |
+| `yolov8n_s3x_v2_dsec_416x320_s0.pt` | DSEC-Det test (13 seq.) | car | 56.44 | 55.91 | 56.67 | 56.32 |
 | `yolov8n_plain_mot17_416x256_s0.pt` | MOT17 train, second halves (7 seq.) | pedestrian | 41.02 | 40.84 | 41.31 | 40.86 |
 | `yolov8n_s3x_mot17_416x256_s0.pt` | MOT17 train, second halves (7 seq.) | pedestrian | 43.58 | 42.51 | 44.55 | 41.08 |
 
@@ -92,21 +101,25 @@ resamples the test sequences (the same draw for both models) and the seeds of ea
 - S3x against the plain model on a larger input of about the same FLOPs (those models are not released). Values are
   ByteTrack / OC-SORT, and n.s. means not significant. DSEC at 448 x 352: pedestrian +2.24 / +2.81, car +0.52 / +1.77
   (n.s.). MOT17 at 480 x 256: pedestrian -0.51 / +0.77 (n.s.).
+- S3x-v2 (seeds 0–2, S3x seeds 0 and 1, from `results/V2.md`; single tests, not Holm-adjusted): against S3x, DSEC
+  pedestrian ByteTrack −0.41 [−2.98, +1.75] and OC-SORT −1.24 [−4.44, +2.42], not significant. Against plain, +5.47
+  [+4.84, +8.48] and +4.25 [+3.60, +8.62].
 - These intervals resample the 13 DSEC test sequences, which come from only 8 drives, and sequences of one drive are
   not independent. When the test is repeated with whole drives as the unit (`results/RESULTS.md`), the DSEC pedestrian
   results keep their sign and size (ByteTrack: S3x - plain +5.88, p 0.016).
 
 Cross-fitting selects a threshold for each held-out sequence. The thresholds selected most often for these files are:
-- DSEC, ByteTrack: 0.4 for pedestrian. For car, plain takes 0.2; S3x takes 0.6 on most sequences and 0.4 on the rest.
+- DSEC, ByteTrack: 0.4 for pedestrian. For car, plain takes 0.2; S3x takes 0.6 on most sequences and 0.4 on the rest;
+  S3x-v2 takes 0.4 on every sequence.
 - DSEC, OC-SORT: 0.5 for pedestrian, 0.6 for car.
 - MOT17, ByteTrack: 0.8 (plain takes 0.9 on one sequence).
 - MOT17, OC-SORT: 0.9 (plain also takes 0.8 on one sequence).
 
 Latency on a Jetson Orin Nano (TensorRT FP16, GPU compute time of the detector engine only, 320 x 416 canvas):
 2.94 ms for plain and 3.26 ms for S3x (`deploy/jetson/results/latency_orin_nano.md`). These timings were measured on the
-DSEC-trained graphs. Latency depends only on the graph, not on the weights, so they also apply to the HIT-UAV files,
-which have the same architecture and canvas. The MOT17 files have the same architecture on a smaller 256 x 416 canvas,
-which the full latency table times with BDD100K-trained graphs.
+DSEC-trained graphs. Latency depends only on the graph, not on the weights, so they also apply to the S3x-v2 file and
+the HIT-UAV files, which have the same architecture and canvas. The MOT17 files have the same architecture on a smaller
+256 x 416 canvas, which the full latency table times with BDD100K-trained graphs.
 
 **HIT-UAV files** (person detection, `results/HITUAV.md`): each file is evaluated on the test part of its own fold,
 which holds only recordings the file never saw in training. AP50 is the average precision at IoU 0.5. F1, P (precision)
@@ -155,6 +168,10 @@ AP, not by F1, P or R at these thresholds.
 - HIT-UAV: the train part of one recording-disjoint fold (`efpmot/data/splits/hituav_split.json`), trained for the same
   ~9,060 iterations as the other datasets (116 epochs for recA, 118 for recB). Boxes of HIT-UAV's DontCare class are
   left out of training. The test recordings of the fold were never seen in training.
+- S3x-v2 (DSEC): the DSEC recipe plus P3 gradient damping (factor 0.25) and near-range distillation
+  (`efpmot/models/v2.py`). The teacher is the frozen plain DSEC file of the same seed
+  (`--teacher release_assets/yolov8n_plain_dsec_416x320_s0.pt`). The distillation is a binary cross-entropy, with
+  weight 1, on the P4 / P5 class outputs at the anchors inside ground-truth boxes at least 64 px tall on the input.
 - Full recipe: `efpmot/train/__init__.py`. Command: `scripts/train.py`.
 
 ## Licence and data terms
@@ -187,6 +204,6 @@ AP, not by F1, P or R at these thresholds.
   author = {Jeung, In Ho},
   title  = {edge-far-pedestrian-mot: anisotropic P3 grids for tracking far, small pedestrians on edge devices},
   year   = {2026},
-  version = {0.2.0}
+  version = {0.3.0}
 }
 ```

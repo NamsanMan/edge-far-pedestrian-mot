@@ -2,6 +2,21 @@
 
 **English** | [한국어](README_ko.md)
 
+## What's new in v0.3.0
+
+- **S3x-v2** (`yolov8n_s3x_v2`) adds two methods to the training of S3x. P3 gradient damping gives a smaller
+  gradient from the P3 head into the backbone and neck. Near-range distillation makes the P4 / P5 class outputs follow
+  a plain YOLOv8n teacher on near pedestrians. On KITTI it brings near pedestrians back to the plain level on average
+  and keeps the far-range gain. The network, its size and its speed are those of S3x.
+- **KITTI pedestrian coverage** (share of pedestrians covered by a track; the same seeds for every model), ByteTrack:
+  at 0–10 m, S3x 62.1 % → S3x-v2 68.9 % (plain YOLOv8n 65.8 %); at 20–30 m, plain 10.5 % → S3x-v2 15.4 %. OC-SORT
+  shows the same: +3.4 points against plain at 0–10 m and +5.9 at 20–30 m. These are averages over 4 training seeds.
+- **DSEC pedestrian HOTA:** S3x-v2 33.39, S3x 33.80, plain YOLOv8n 27.92. S3x-v2 and S3x do not differ significantly.
+- **New evaluation:** distance, relative speed and 1-s-ahead position of tracked pedestrians on KITTI
+  ([`results/KITTI.md`](results/KITTI.md)).
+
+Details: [`results/V2.md`](results/V2.md). All changes: [`CHANGELOG.md`](CHANGELOG.md).
+
 ![Schematic explainer: edge cameras, a 4 px pedestrian slipping between the P3 grid points, and the S3x grid catching it](demo/explainer.gif)
 
 *An illustration rendered from a synthetic scene, not real data. On a 416 x 256 edge input (low resolution), a
@@ -18,7 +33,8 @@ every 4 px horizontally (still 8 px vertically), for about +11 % FLOPs. The main
 with S3x (YOLOv8n + S3x), still a YOLOv8n-sized model with 2.9 M parameters. Yet on DSEC its pedestrian HOTA (the
 standard multi-object tracking score, 0-100) is within 0.4 points of the larger YOLOv8s, and the difference is not
 significant. YOLOv8s has 3.8 times the parameters and takes 46 % longer per frame on a Jetson Orin Nano (4.79 vs
-3.27 ms).
+3.27 ms). Version 0.3.0 adds S3x-v2, the same network trained with P3 gradient damping and near-range
+distillation from plain YOLOv8n, which brings back the near pedestrians that S3x lost on KITTI.
 
 It is evaluated on four datasets (DSEC and BDD100K driving video, VisDrone drone video, MOT17 street scenes) with two
 unmodified trackers, ByteTrack and OC-SORT. Tracker thresholds are chosen on sequences other than the ones being scored
@@ -51,6 +67,10 @@ enlarged and annotated with model tracks; the clip is shared under CC BY-SA 4.0.
 - **Other detectors (DSEC).** S3x is within 0.4 HOTA of YOLOv8s and 0.9 of YOLOX-Tiny (not significant, equivalence
   not shown), ahead of YOLO11n, YOLO26n, YOLOX-Nano and NanoDet-Plus-m, and behind RT-DETR-L (8x slower). None of the
   compared detectors is both faster on the Jetson and more accurate.
+- **S3x-v2 (v0.3.0).** On KITTI, S3x covers 3.7 points fewer pedestrians closer than 10 m than plain YOLOv8n (seeds
+  2–5). S3x-v2, trained with P3 gradient damping and near-range distillation from plain YOLOv8n, covers more near
+  pedestrians than plain on average (+3.1 with ByteTrack, +3.4 with OC-SORT) and more far ones (+4.9 at 20–30 m). On
+  DSEC it does not differ significantly from S3x ([`results/V2.md`](results/V2.md)).
 - **Application.** Thermal Watch, person search in night thermal drone video
   ([`apps/thermal_watch`](apps/thermal_watch/README.md)). On HIT-UAV recordings unseen in training, S3x raises person
   AP50 from 55.8 to 62.9.
@@ -108,7 +128,7 @@ win for S3x.
 | DSEC-Det test (13 sequences from 8 drives) | YOLOv8n, 416 x 320 | +5.88 / +5.49 | +2.24 / +2.81 (448 x 352) |
 | BDD100K MOT val (200 videos) | YOLOv8n, 416 x 256 | +2.52 / +2.56 | +1.54 / +1.37 (480 x 256) |
 | VisDrone2019-MOT test-dev (17 clips) | YOLOv8n, 640 x 384 | +2.58 / +3.05 | +0.07 / +0.22, n.s. (704 x 384) |
-| MOT17 train, evaluation halves (7 sequences) | YOLOv8n, 416 x 256 | +2.70, n.s. (p 0.125) / +2.12 | -0.51 / +0.77, n.s. (480 x 256) |
+| MOT17 train, second halves of 7 sequences (trained on the first halves) | YOLOv8n, 416 x 256 | +2.70, n.s. (p 0.125) / +2.12 | -0.51 / +0.77, n.s. (480 x 256) |
 
 - **Same cost** means matched on FLOPs: the larger plain input costs 4 to 7 % more than S3x (VisDrone 0.8 % less).
 - **YOLO11n** + S3x vs plain: DSEC +6.24 / +4.84, BDD100K +1.65 / +1.89.
@@ -174,6 +194,53 @@ the whole pipeline.
 The same-cost 448 x 352 engine is slightly faster than S3x (3.13 vs 3.26 ms, 319 vs 307 FPS): FLOPs are not
 latency. Export and benchmark scripts: [`deploy/jetson`](deploy/jetson/README.md).
 
+## S3x-v2: recovering the near pedestrians that S3x lost (v0.3.0)
+
+KITTI's 3D labels give each pedestrian's distance. There we found that S3x tracked near pedestrians worse than plain
+YOLOv8n. The missed near pedestrians were mostly one crowd in a sequence that the fold-A model never saw in training:
+S3x found their boxes but scored and ranked them worse on its P4 / P5 levels. S3x-v2 (`yolov8n_s3x_v2`,
+[`efpmot/models/v2.py`](efpmot/models/v2.py)) adds two methods to the training of S3x and keeps the S3x network:
+
+- **P3 gradient damping.** The gradient that the P3 head sends into the backbone and neck is multiplied by 0.25. The
+  P3 head's own weights still get the full gradient. This keeps the far-range gain.
+- **Near-range distillation.** A frozen plain YOLOv8n, trained on the same data, runs on each training batch as the
+  teacher. At the P4 / P5 anchors inside ground-truth boxes at least 64 px tall on the input (on KITTI, roughly the
+  pedestrians closer than 10 m), a binary cross-entropy makes the student's class outputs follow the teacher's
+  probabilities. P3, background and small objects get no distillation. Training takes the teacher with
+  `scripts/train.py --teacher`.
+
+![S3x-v2: training with P3 gradient damping and near-range distillation; inference with the S3x network alone](docs/figures/s3x_v2_framework.png)
+
+| | YOLOv8n | YOLOv8n + S3x | S3x-v2 |
+|---|---|---|---|
+| KITTI pedestrian coverage, 0–10 m (%), ByteTrack / OC-SORT | 65.8 / 69.2 | 62.1 / 65.8 | **68.9** / **72.6** |
+| KITTI pedestrian coverage, 20–30 m (%), ByteTrack / OC-SORT | 10.5 / 11.2 | 11.2 / 12.3 | **15.4** / **17.1** |
+| KITTI near-range detection rate, 0–10 m (%), no tracker | 71.9 | 67.0 | 72.0 |
+| KITTI pedestrian HOTA, ByteTrack / OC-SORT | 32.96 / 33.68 | 32.96 / 32.57 | **35.05** / **34.98** |
+| DSEC pedestrian HOTA, ByteTrack / OC-SORT | 27.92 / 28.93 | **33.80** / **34.42** | 33.39 / 33.18 |
+
+- Coverage is the share of ground-truth pedestrians, frame by frame, that a track covers with IoU ≥ 0.5. The near-range
+  detection rate uses the detector alone: the share of pedestrians at 0–10 m whose best-overlapping detection has
+  IoU ≥ 0.5 and score ≥ 0.5. KITTI uses two folds, so every sequence is tested once, and every model has the same seeds,
+  2–5. The far-range gain of S3x varies strongly with the training seed: with these seeds it is only +0.7 points at
+  20–30 m, against +7.4 with seeds 0 and 1 ([`results/KITTI.md`](results/KITTI.md)). DSEC uses 2 seeds for S3x and 3 for
+  S3x-v2 and plain, with cross-fitted tracker thresholds.
+- **Against plain YOLOv8n (KITTI).** At 0–10 m, S3x-v2 − plain is +3.1 [+1.4, +4.9] with ByteTrack and +3.4 [+1.6, +5.3]
+  with OC-SORT; at 20–30 m +4.9 [+2.2, +8.1] and +5.9 [+2.9, +9.3]. Brackets are 95 % confidence intervals.
+- **Both parts are needed.** Damping alone leaves S3x 1.6 points below plain at 0–10 m. Distillation alone brings the
+  near range back but loses the far-range gain. The same recipe on plain YOLOv8n gives no far-range gain, so that gain
+  comes from the S3x grid.
+- **Seeds.** With seeds 6 and 7 added, S3x-v2 − plain at 0–10 m is +1.4 [−0.0, +2.8] (ByteTrack) and +2.5 [+1.0, +4.0]
+  (OC-SORT). Seed by seed, the near-range detection rate ranges from 3.5 points below plain to 2.8 above, so the near
+  range is at the plain level on average, not in every training run.
+- **DSEC.** S3x-v2 − S3x is −0.41 [−2.98, +1.75] with ByteTrack and −1.24 [−4.44, +2.42] with OC-SORT: not
+  significant, and equivalence is not shown either.
+- **Limits.** The near-range loss of S3x appeared only in KITTI fold A, not in fold B, on DSEC or on VisDrone.
+  Training needs the plain teacher; inference does not.
+
+Diagnosis, every arm and the candidates that did not work: [`results/V2.md`](results/V2.md). Distance, speed and
+1-s-ahead errors on KITTI: [`results/KITTI.md`](results/KITTI.md).
+
 ## Demo
 
 | clip | what |
@@ -213,6 +280,33 @@ recordings unseen in training (416 x 320 canvas):
 Plain YOLOv8n on a same-cost 448 x 352 canvas reaches 60.2 and 28.8. All models and seeds:
 [`results/HITUAV.md`](results/HITUAV.md).
 
+## Documentation
+
+The figure sorts the documents by what you want to do. Read the documents on the left to understand the results and
+the method, and use those on the right to run the released model or to reproduce the results. Each box lists its
+documents in reading order. The table below gives the same documents, with links.
+
+![Map of the documents: read (Results; Method and evaluation) or run (Use; Reproduce)](docs/figures/doc_map.png)
+
+| I want to… | Read |
+|---|---|
+| see every tracking comparison, with confidence intervals and p-values | [`results/RESULTS.md`](results/RESULTS.md) |
+| compare S3x with other lightweight detectors (DSEC) | [`results/DETECTORS.md`](results/DETECTORS.md) |
+| see the distance, speed and 1-s-ahead position errors on KITTI | [`results/KITTI.md`](results/KITTI.md) |
+| see person detection on thermal drone images (HIT-UAV) | [`results/HITUAV.md`](results/HITUAV.md) |
+| know how the demo clips were chosen | [`demo/README.md`](demo/README.md) |
+| understand the design of S3x and the prior work | [`docs/METHOD.md`](docs/METHOD.md) |
+| know what S3x-v2 changes, and why | [`results/V2.md`](results/V2.md) |
+| see how tracker thresholds are chosen and differences are tested | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) |
+| read the predictions written before training on VisDrone and MOT17 | [`docs/PREREGISTRATION.md`](docs/PREREGISTRATION.md) |
+| see what else was tried, and why it was dropped | [`docs/EXPERIMENTS_LOG.md`](docs/EXPERIMENTS_LOG.md) |
+| use the released weights | [`release_assets/MODEL_CARD.md`](release_assets/MODEL_CARD.md) |
+| build TensorRT engines and measure latency on a Jetson | [`deploy/jetson/README.md`](deploy/jetson/README.md) |
+| run Thermal Watch | [`apps/thermal_watch/README.md`](apps/thermal_watch/README.md) |
+| see what changed in each version | [`CHANGELOG.md`](CHANGELOG.md) |
+| reproduce the results | [`docs/DATA.md`](docs/DATA.md), then [`docs/REPRODUCE.md`](docs/REPRODUCE.md) |
+| see how this code was checked against the original research outputs | [`docs/PORT_VERIFICATION.md`](docs/PORT_VERIFICATION.md) |
+
 ## Installation
 
 ```bash
@@ -229,7 +323,7 @@ Tested with Python 3.10, torch 2.8.0 + CUDA 12.9, ultralytics 8.3.170 and boxmot
 ## Data
 
 No dataset is included. [`docs/DATA.md`](docs/DATA.md) explains where to get DSEC-Detection, MOT17, VisDrone2019-MOT,
-BDD100K and HIT-UAV, their terms, the expected layout and the conversion (`scripts/prepare_data.py`). Paths are set in
+BDD100K, HIT-UAV and KITTI tracking, their terms, the expected layout and the conversion (`scripts/prepare_data.py`). Paths are set in
 `configs/paths.yaml`, copied from `configs/paths.example.yaml` (or a file named by `EFPMOT_PATHS`).
 
 ## Reproducing the results
@@ -244,6 +338,9 @@ python -B scripts/evaluate_hituav.py --table
 ```
 
 - One comparison as JSON: `python -B scripts/compare.py --one dsec v8n 416s3x 416 --cls pedestrian --trk bytetrack`.
+  The DSEC rows of S3x-v2 come the same way, e.g. `--one dsec v8n 416s3xv2 416s3x`.
+- The KITTI results (range study, S3x-v2) need the KITTI dataset and the trained fold models:
+  [`docs/REPRODUCE.md`](docs/REPRODUCE.md), section "KITTI: range study and S3x-v2".
 - Evaluating the release weights and the full pipeline (train, export detections, track, TrackEval, compare):
   [`docs/REPRODUCE.md`](docs/REPRODUCE.md).
 - How this code was checked against the original research outputs: [`docs/PORT_VERIFICATION.md`](docs/PORT_VERIFICATION.md).
@@ -251,12 +348,13 @@ python -B scripts/evaluate_hituav.py --table
 
 ## Pretrained weights
 
-Eight YOLOv8n checkpoints (seed 0) are published on the GitHub Releases page of this repository, with
+Nine YOLOv8n checkpoints (seed 0) are published on the GitHub Releases page of this repository, with
 [`release_assets/MODEL_CARD.md`](release_assets/MODEL_CARD.md) and `SHA256SUMS.txt`:
 
 | file | trained on | canvas (W x H) |
 |---|---|---|
 | `yolov8n_plain_dsec_416x320_s0.pt` / `yolov8n_s3x_dsec_416x320_s0.pt` | DSEC-Det train | 416 x 320 |
+| `yolov8n_s3x_v2_dsec_416x320_s0.pt` (S3x-v2, v0.3.0; teacher: the plain DSEC file) | DSEC-Det train | 416 x 320 |
 | `yolov8n_plain_mot17_416x256_s0.pt` / `yolov8n_s3x_mot17_416x256_s0.pt` | MOT17 train, first halves | 416 x 256 |
 | `yolov8n_plain_hituav-recA_416x320_s0.pt` / `yolov8n_s3x_hituav-recA_416x320_s0.pt` | HIT-UAV fold recA, train part | 416 x 320 |
 | `yolov8n_plain_hituav-recB_416x320_s0.pt` / `yolov8n_s3x_hituav-recB_416x320_s0.pt` | HIT-UAV fold recB, train part | 416 x 320 |
@@ -264,16 +362,18 @@ Eight YOLOv8n checkpoints (seed 0) are published on the GitHub Releases page of 
 Put them in `release_assets/` (`sha256sum -c SHA256SUMS.txt`) and load them with
 `efpmot.models.build("yolov8n_s3x", 8, "release_assets/yolov8n_s3x_dsec_416x320_s0.pt")`. The weights carry the terms
 of their training data: the MOT17 files are for non-commercial use only (CC BY-NC-SA 3.0), the DSEC-Detection labels state no
-licence, and the HIT-UAV files need attribution (CC BY 4.0; see the model card). No weights trained on VisDrone or
-BDD100K are released.
+licence, and the HIT-UAV files need attribution (CC BY 4.0; see the model card). No weights trained on VisDrone,
+BDD100K or KITTI are released. S3x-v2 loads with `build("yolov8n_s3x_v2", 8, ...)`; its weights also load into
+`yolov8n_s3x`, since the network is the same. It was trained with `yolov8n_plain_dsec_416x320_s0.pt` as its teacher;
+the teacher is needed only to retrain it.
 
 ## Repository layout
 
 ```
-efpmot/               Python package: models (S3x / S3y), data readers, training, tracking, evaluation protocol
+efpmot/               Python package: models (S3x / S3y, S3x-v2), data readers, training, tracking, evaluation, range study
 scripts/              command-line entry points: prepare_data, train, export_dets, track, evaluate, compare, ...
 configs/              paths.example.yaml (copy to paths.yaml)
-results/              comparison lists (contrasts*.yaml), per-run statistics (stats/, hituav/), generated tables (RESULTS, DETECTORS, HITUAV)
+results/              comparison lists (contrasts*.yaml), per-run statistics (stats/, hituav/), generated tables (RESULTS, DETECTORS, HITUAV), V2 and KITTI pages
 docs/                 METHOD, PROTOCOL, PREREGISTRATION, DATA, REPRODUCE, PORT_VERIFICATION, EXPERIMENTS_LOG
 demo/                 demo clips and the grid figure
 deploy/jetson/        ONNX export, TensorRT benchmark script and the measured latency tables
@@ -295,7 +395,7 @@ tests/                unit tests (CPU)
 
 No dataset images or labels are redistributed except the derived media listed above. VisDrone states no licence
 and the BDD100K licence allows only educational, research and not-for-profit use, so this repository holds numbers
-for them and nothing else. Third-party software and method
+for them and nothing else. The same holds for KITTI (CC BY-NC-SA 3.0): results only, no images, labels or weights. Third-party software and method
 notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Citation
@@ -307,7 +407,7 @@ See [`CITATION.cff`](CITATION.cff), or:
   author  = {Jeung, In Ho},
   title   = {edge-far-pedestrian-mot: anisotropic P3 grids for tracking far, small pedestrians on edge devices},
   year    = {2026},
-  version = {0.2.0}
+  version = {0.3.0}
 }
 ```
 

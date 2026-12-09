@@ -33,8 +33,22 @@ GRIDS = {
     "yolo11n": ([(40, 52), (20, 26), (10, 13)], [[8, 8], [16, 16], [32, 32]]),
     "yolo11n_s3x": ([(40, 104), (20, 26), (10, 13)], [[4, 8], [16, 16], [32, 32]]),
     "yolo11n_s3y": ([(80, 52), (20, 26), (10, 13)], [[8, 4], [16, 16], [32, 32]]),
+    "yolov8n_s3x_v2": ([(40, 104), (20, 26), (10, 13)], [[4, 8], [16, 16], [32, 32]]),   # S3x-v2: the S3x graph
+    "yolov8n_s3x_p3damp": ([(40, 104), (20, 26), (10, 13)], [[4, 8], [16, 16], [32, 32]]),
+    "yolov8n_s3x_nearkd": ([(40, 104), (20, 26), (10, 13)], [[4, 8], [16, 16], [32, 32]]),
+    "yolov8n_p3damp": ([(40, 52), (20, 26), (10, 13)], [[8, 8], [16, 16], [32, 32]]),
+    "yolov8n_p3damp_nearkd": ([(40, 52), (20, 26), (10, 13)], [[8, 8], [16, 16], [32, 32]]),
 }
-HEAD_W = {"yolov8n_s3x": 32, "yolov8n_s3y": 32, "yolo11n_s3x": 24, "yolo11n_s3y": 24}
+HEAD_W = {"yolov8n_s3x": 32, "yolov8n_s3y": 32, "yolo11n_s3x": 24, "yolo11n_s3y": 24, "yolov8n_s3x_v2": 32,
+          "yolov8n_s3x_p3damp": 32, "yolov8n_s3x_nearkd": 32}
+
+
+def loss_batch(tgt):
+    """[B, max_objs, 6] canvas-px targets -> the Ultralytics loss batch dict (as Adapter.train_forward builds it)"""
+    m = (tgt[..., 3] > 0) & (tgt[..., 4] > 0)
+    t = tgt[m]
+    return {"batch_idx": torch.nonzero(m)[:, 0].float(), "cls": t[:, 0:1],
+            "bboxes": torch.stack([t[:, 1] / W, t[:, 2] / H, t[:, 3] / W, t[:, 4] / H], 1)}
 
 
 def toy_batch(seed=0, B=2):
@@ -125,6 +139,133 @@ class TestModels(unittest.TestCase):
             kind, wh = arm.split()
             w, h = (int(v) for v in wh.split("x"))
             self.assertAlmostEqual(flops(fam[(det, kind)], (h, w)), gf, delta=0.0006, msg=f"{det} {arm}")
+
+    def test_v2_p3_damping(self):
+        """S3x-v2 (yolov8n_s3x_v2): P3 gradient damping gives the P3 head input 0.25 of its gradient while training; the
+        forward pass, the eval outputs and the state-dict keys are those of S3x"""
+        x = toy_batch()[0]
+        torch.manual_seed(0)
+        s3x = build("yolov8n_s3x", 8)
+        v2 = build("yolov8n_s3x_v2", 8)
+        self.assertEqual(set(s3x.model.state_dict()), set(v2.model.state_dict()))
+        v2.model.load_state_dict(s3x.model.state_dict(), strict=True)   # S3x weights load strictly, and vice versa
+        grads, outs = {}, {}
+        for name, ad in (("s3x", s3x), ("v2", v2)):
+            ad.model.train()
+            det = ad.model.model[-1]
+            keep = {}
+
+            def grab(m, a, o, keep=keep):   # the output of the layer that feeds the P3 head
+                o.retain_grad()
+                keep["t"] = o
+
+            h = ad.model.model[det.f[0]].register_forward_hook(grab)
+            feats = ad.model(ad.norm(x))
+            h.remove()
+            feats[0].sum().backward()       # a loss of the P3 head only: its gradient reaches that layer only through P3
+            grads[name], outs[name] = keep["t"].grad.clone(), feats[0].detach()
+        self.assertTrue(torch.equal(outs["s3x"], outs["v2"]))                         # identical forward pass
+        self.assertTrue(torch.allclose(grads["v2"], 0.25 * grads["s3x"], rtol=1e-4, atol=1e-7))
+        with torch.no_grad():
+            b1, s1 = s3x.infer(x)
+            b2, s2 = v2.infer(x)
+        self.assertTrue(torch.equal(b1, b2) and torch.equal(s1, s2))
+
+    def test_v2_near_kd_loss(self):
+        """near-range KD (efpmot.models.v2.NearKDLoss): without teacher outputs the loss equals AnisoV8Loss; with them only
+        the class loss grows, by the KD term; the KD gradient reaches only the class logits of the P4 / P5 anchors inside
+        ground-truth boxes at least 64 px tall, and the term is 0 when no box is that tall"""
+        from efpmot.models import v2 as V2
+        from efpmot.models.aniso import AnisoV8Loss
+        x, tgt = toy_batch()
+        tgt[:, 0, 4] = 120.0                       # one ground truth per image >= 64 px tall (toy heights are 12-72 px)
+        torch.manual_seed(0)
+        st = build("yolov8n_s3x", 8)
+        teacher = build("yolov8n", 8).model.eval()
+        st.model.train()
+        feats = st.model(st.norm(x))
+        with torch.no_grad():
+            tfeats = teacher(st.norm(x))[1]
+        batch = loss_batch(tgt)
+        ref, kd = AnisoV8Loss(st.model), V2.NearKDLoss(st.model)
+        ref.img_hw = kd.img_hw = (H, W)
+        l_ref, i_ref = ref(feats, batch)
+        l0, i0 = kd(feats, batch)                  # no teacher outputs: identical to AnisoV8Loss
+        self.assertTrue(torch.equal(l_ref, l0) and torch.equal(i_ref, i0))
+        kd.teacher_feats = tfeats
+        _, i1 = kd(feats, batch)
+        self.assertGreater(kd.last_kd, 0.0)
+        self.assertAlmostEqual(float(i1[1] - i0[1]), kd.hyp.cls * kd.last_kd, places=5)
+        self.assertTrue(torch.equal(i1[[0, 2]], i0[[0, 2]]))   # box and DFL losses unchanged
+        r = kd.assign(feats, batch)
+        f = [t_.detach().requires_grad_(True) for t_ in feats]
+        V2.near_kd_sum(f, tfeats, r, 8, 64.0).backward()
+        self.assertTrue(f[0].grad is None or float(f[0].grad.abs().sum()) == 0.0)   # nothing on P3
+        for lv, s in ((1, 16.0), (2, 32.0)):
+            g_ = f[lv].grad
+            self.assertEqual(float(g_[:, :-8].abs().sum()), 0.0)                    # nothing on the box branch
+            gh, gw = g_.shape[2:]
+            yy, xx = torch.meshgrid((torch.arange(gh) + 0.5) * s, (torch.arange(gw) + 0.5) * s, indexing="ij")
+            want = torch.zeros(x.shape[0], gh, gw, dtype=torch.bool)
+            for b in range(x.shape[0]):
+                for _, cx, cy, w_, h_, _ in tgt[b].tolist():
+                    if w_ > 0 and h_ >= 64:
+                        want[b] |= (xx > cx - w_ / 2) & (xx < cx + w_ / 2) & (yy > cy - h_ / 2) & (yy < cy + h_ / 2)
+            self.assertTrue(want.any())
+            self.assertTrue(torch.equal(g_[:, -8:].abs().sum(1) > 0, want), lv)   # exactly the anchors inside tall boxes
+        short = toy_batch()[1]
+        short[..., 4] = short[..., 4].clamp(max=60.0)
+        self.assertEqual(float(V2.near_kd_sum(feats, tfeats, kd.assign(feats, loss_batch(short)), 8, 64.0)), 0.0)
+
+    def test_v2_train_forward_with_teacher(self):
+        """add_near_kd: every near-range KD family trains with a plain YOLOv8n teacher read from a checkpoint; the loss
+        items gain 'kd', the teacher gets no gradient and stays outside the model (same state-dict keys)"""
+        from efpmot.models import v2 as V2
+        x, tgt = toy_batch()
+        tgt[:, 0, 4] = 120.0
+        with tempfile.TemporaryDirectory() as d:
+            tp = os.path.join(d, "teacher.pt")
+            torch.manual_seed(1)
+            torch.save(build("yolov8n", 8).model.state_dict(), tp)
+            self.assertEqual(set(V2.NEAR_KD_FAMILIES), {"yolov8n_s3x_v2", "yolov8n_s3x_nearkd", "yolov8n_p3damp_nearkd"})
+            for fam in V2.NEAR_KD_FAMILIES:
+                torch.manual_seed(0)
+                ad = build(fam, 8)
+                keys = set(ad.model.state_dict())
+                V2.add_near_kd(ad, tp)
+                ad.model.train()
+                loss, items, _ = ad.train_forward(x, tgt)
+                self.assertTrue(torch.isfinite(loss).item(), fam)
+                self.assertEqual(set(items), {"box", "cls", "dfl", "kd"}, fam)
+                self.assertGreater(items["kd"], 0.0, fam)
+                loss.backward()
+                self.assertEqual(set(ad.model.state_dict()), keys, fam)
+                self.assertFalse(any(m is ad.teacher for m in ad.model.modules()), fam)
+                self.assertTrue(all(p.grad is None and not p.requires_grad for p in ad.teacher.parameters()), fam)
+            with self.assertRaises(RuntimeError):   # an S3x checkpoint is not a valid teacher (strict plain YOLOv8n load)
+                s3 = os.path.join(d, "s3x.pt")
+                torch.save(build("yolov8n_s3x", 8).model.state_dict(), s3)
+                V2.add_near_kd(build("yolov8n_s3x_v2", 8), s3)
+
+    def test_plain_with_aniso_loss(self):
+        """use_aniso_loss (plain student with near-range KD): AnisoV8Loss with equal per-axis strides equals Ultralytics
+        v8DetectionLoss"""
+        from efpmot.models import v2 as V2
+        x, tgt = toy_batch()
+        torch.manual_seed(0)
+        a = build("yolov8n", 8)
+        b = build("yolov8n", 8)
+        b.model.load_state_dict(a.model.state_dict(), strict=True)
+        V2.use_aniso_loss(b)
+        a.model.train()
+        b.model.train()
+        la, ia, _ = a.train_forward(x, tgt)
+        lb, ib, _ = b.train_forward(x, tgt)
+        self.assertEqual(type(b.crit).__name__, "AnisoV8Loss")
+        la, lb = float(la.detach()), float(lb.detach())
+        self.assertAlmostEqual(la, lb, delta=1e-5 * abs(la))
+        for k in ("box", "cls", "dfl"):
+            self.assertAlmostEqual(ia[k], ib[k], delta=1e-5 * max(abs(ia[k]), 1e-3), msg=k)
 
     def test_checkpoint_roundtrip(self):
         ad = build("yolov8n_s3x", 8)

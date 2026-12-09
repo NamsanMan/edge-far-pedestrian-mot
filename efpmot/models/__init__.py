@@ -7,6 +7,11 @@
     ad = build("yolov8n_s3x", 8, "release_assets/yolov8n_s3x_dsec_416x320_s0.pt")  # a trained checkpoint
     boxes, scores = ad.infer(x)   # x: BGR 0..255 float [B, 3, H, W] letterboxed canvas -> xyxy canvas px, sigmoid scores
 
+yolov8n_s3x_v2 is S3x-v2 (efpmot 0.3.0): S3x trained with P3 gradient damping and near-range distillation from a plain
+YOLOv8n teacher (efpmot.models.v2), the same inference graph as yolov8n_s3x. Its ablations and plain-YOLOv8n controls
+are the other families of efpmot.models.v2.RECIPES. The distillation is attached at training time
+(efpmot.train, scripts/train.py --teacher).
+
 Importing this package registers torch.nn.AUpsample (needed before any S3 model dict is parsed).
 """
 from __future__ import annotations
@@ -20,11 +25,14 @@ import torch
 from ..release import release_meta
 
 from . import aniso, aniso_y11  # noqa: F401  (registers torch.nn.AUpsample)
+from . import v2
 from .adapters import Adapter, V8Adapter, V8AnisoAdapter, Y11Adapter, iou_xyxy  # noqa: F401
 
-FAMILIES = ("yolov8n", "yolov8n_s3x", "yolov8n_s3y", "yolo11n", "yolo11n_s3x", "yolo11n_s3y")
+FAMILIES = ("yolov8n", "yolov8n_s3x", "yolov8n_s3y", "yolo11n", "yolo11n_s3x", "yolo11n_s3y") + tuple(v2.RECIPES)
 DET_TAG = {"yolov8n": "v8n", "yolov8n_s3x": "v8n", "yolov8n_s3y": "v8n", "yolo11n": "y11n", "yolo11n_s3x": "y11n", "yolo11n_s3y": "y11n"}
 _AXIS = {"yolov8n": None, "yolov8n_s3x": "x", "yolov8n_s3y": "y", "yolo11n": None, "yolo11n_s3x": "x", "yolo11n_s3y": "y"}
+for _f, (_base, _, _) in v2.RECIPES.items():   # S3x-v2, its ablations and controls: the graph of their base family
+    DET_TAG[_f], _AXIS[_f] = DET_TAG[_base], _AXIS[_base]
 
 
 def make_adapter(family: str, nc: int = 8, coco: bool = True) -> Adapter:
@@ -35,7 +43,8 @@ def make_adapter(family: str, nc: int = 8, coco: bool = True) -> Adapter:
     axis = _AXIS[family]
     if family.startswith("yolo11n"):
         return Y11Adapter(nc, axis, w)
-    return V8Adapter(nc, w) if axis is None else V8AnisoAdapter(nc, axis, w)
+    ad = V8Adapter(nc, w) if axis is None else V8AnisoAdapter(nc, axis, w)
+    return v2.add_p3_damping(ad, v2.DAMPED_FAMILIES[family]) if family in v2.DAMPED_FAMILIES else ad
 
 
 def load_checkpoint(adapter: Adapter, path: str, strict: bool = True) -> dict:

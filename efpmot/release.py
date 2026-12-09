@@ -12,6 +12,10 @@ detection caches, tracker outputs and results/stats, and to the settings needed 
 HIT-UAV files (dataset 'hituav-<fold>': trained on the train part of that recording-disjoint fold, efpmot/data/hituav.py) also
 carry thr = the person score threshold with the best F1 on the fold's val part (the operating point of
 results/hituav/<run>.json, op.pedestrian.thr; results/HITUAV.md).
+
+S3x-v2 files (family yolov8n_s3x_v2, efpmot 0.3.0) also carry teacher = the release file of the plain YOLOv8n that
+taught it (near-range distillation, efpmot.models.v2): the same data and seed. The teacher is only needed to retrain;
+inference uses the S3x-v2 file alone, with one tracker threshold for every level (results/V2.md).
 """
 from __future__ import annotations
 
@@ -26,6 +30,9 @@ RELEASES = {
                                              seed=0, epochs=6),
     "yolov8n_s3x_dsec_416x320_s0.pt": dict(run="dsec_v8n_416s3x_s0", family="yolov8n_s3x", dataset="dsec", hw=(320, 416),
                                            seed=0, epochs=6),
+    "yolov8n_s3x_v2_dsec_416x320_s0.pt": dict(run="dsec_v8n_416s3xv2_s0", family="yolov8n_s3x_v2", dataset="dsec",
+                                              hw=(320, 416), seed=0, epochs=6,
+                                              teacher="yolov8n_plain_dsec_416x320_s0.pt"),
     "yolov8n_plain_mot17_416x256_s0.pt": dict(run="mot_v8n_416_s0", family="yolov8n", dataset="mot17", hw=(256, 416),
                                               seed=0, epochs=55),
     "yolov8n_s3x_mot17_416x256_s0.pt": dict(run="mot_v8n_416s3x_s0", family="yolov8n_s3x", dataset="mot17", hw=(256, 416),

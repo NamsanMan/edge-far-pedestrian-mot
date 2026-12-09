@@ -32,6 +32,11 @@ data:
   # optional: the video_sample folder of the HIT-UAV GitHub repository (five .mov files), for apps/thermal_watch/demo.py
   hituav_videos: data/hituav/video_sample
 
+  # KITTI tracking, training set (cvlibs.net/datasets/kitti/eval_tracking.php): label_02/<seq>.txt, image_02/<seq>/*.png
+  # and, optionally, calib/<seq>.txt (data_tracking_label_2.zip, data_tracking_image_2.zip, data_tracking_calib.zip)
+  kitti_tracking: data/kitti_tracking/training
+  kitti_images: null         # optional faster copy of <kitti_tracking>/image_02 (folders <seq>/*.png)
+
 weights:
   # COCO-pretrained Ultralytics checkpoints used as the starting point of every training run
   yolov8n: weights/yolov8n.pt

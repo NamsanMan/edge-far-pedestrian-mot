@@ -165,3 +165,39 @@ project adds:
   and a shallow MatrixNets-style branch, with the latency of each measured on a Jetson Orin Nano.
 
 The alternatives that were tried and dropped are in [`EXPERIMENTS_LOG.md`](EXPERIMENTS_LOG.md).
+
+## 5. S3x-v2 (v0.3.0)
+
+On KITTI, where the 3D labels give each pedestrian's distance, S3x covered fewer pedestrians closer than 10 m than
+plain YOLOv8n. Its boxes on the missed pedestrians were right, but their P4 / P5 scores were lower and ranked worse.
+S3x-v2 ([`efpmot/models/v2.py`](../efpmot/models/v2.py), family `yolov8n_s3x_v2`) changes two things in training;
+the inference graph is that of S3x.
+
+![S3x-v2: training with P3 gradient damping and near-range distillation; inference with the S3x network alone](figures/s3x_v2_framework.png)
+
+- **P3 gradient damping.** A forward pre-hook on the Detect layer multiplies the gradient of its P3 input by 0.25 while
+  training, so the P3 head, which has twice the anchors of plain YOLOv8n, shapes the backbone and neck features less.
+  The P3 head's own weights get the full gradient, and the forward pass is unchanged.
+- **Near-range distillation.** A frozen plain YOLOv8n teacher, trained on the same data (on KITTI, the same fold and
+  seed), runs on each training batch. With $A$ the P4 / P5 anchors whose centre lies inside a ground-truth box at least
+  64 px tall, the loss adds $\lambda L_{\mathrm{KD}}$ with $\lambda = 1$ to the class loss, where
+
+  $$
+  L_{\mathrm{KD}} = \frac{1}{N} \sum_{a \in A} \sum_{c} \mathrm{BCE}\big(\sigma(s_{a,c}),\ \sigma(t_{a,c})\big),
+  $$
+
+  $s$ and $t$ are the student's and the teacher's class logits, $\sigma$ the sigmoid and $N$ the class
+  loss's normaliser (the sum of target scores). P4 and P5 have the same grid in plain YOLOv8n and S3x, so the anchors
+  match one to one. The term is added inside `AnisoV8Loss` through its `extra_cls_loss` hook (`NearKDLoss`), and the
+  teacher is attached by `add_near_kd` (`scripts/train.py --teacher`); it is not part of the saved model.
+
+Neither part works alone: damping keeps the far-range gain but leaves the near-range loss, and distillation alone
+recovers the near range but loses the far-range gain. S3x-v2 is tracked with one threshold for every level. The
+per-level threshold of this version ([`efpmot/track/levels.py`](../efpmot/track/levels.py): after NMS, P4 / P5 scores
+are divided by r ∈ {1, 0.8, 0.65, 0.5}, chosen per model and tracker by leave-one-sequence-out cross-fitting) was made
+for S3x with damping alone and is not needed by S3x-v2.
+
+The KITTI training uses a 192 x 640 canvas and 36 epochs per fold (about the same iteration budget as the other
+datasets; [`efpmot/data/kitti.py`](../efpmot/data/kitti.py), decisions 3 and 5). Diagnosis, results and limits:
+[`results/V2.md`](../results/V2.md). The candidates that did not work: [`EXPERIMENTS_LOG.md`](EXPERIMENTS_LOG.md),
+section 4.

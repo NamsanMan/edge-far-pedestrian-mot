@@ -127,7 +127,7 @@ def main() -> None:
     ap.add_argument("--all", action="store_true", help="export the PUBLIC list (skips runs whose checkpoint is missing)")
     ap.add_argument("--out_dir", default=os.path.join("deploy", "jetson", "export"))
     ap.add_argument("--weights", help="checkpoint (training last.pth or release file)")
-    ap.add_argument("--family", choices=["yolov8n", "yolov8n_s3x", "yolov8n_s3y", "yolo11n", "yolo11n_s3x", "yolo11n_s3y"])
+    ap.add_argument("--family", choices=["yolov8n", "yolov8n_s3x", "yolov8n_s3y", "yolo11n", "yolo11n_s3x", "yolo11n_s3y", "yolov8n_s3x_v2"])
     ap.add_argument("--hw", type=int, nargs=2, metavar=("H", "W"), help="detector canvas")
     ap.add_argument("--native", type=int, nargs=2, metavar=("H0", "W0"), help="native frame: export the letterbox in-graph")
     ap.add_argument("--out", help="output .onnx")

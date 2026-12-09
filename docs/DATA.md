@@ -9,7 +9,7 @@ says where to get it, what licence it has, where `configs/paths.yaml` expects it
 2. Dataset folders are only read. Everything the code writes goes under `outputs.*`. Converted labels go to
    `outputs.derived` (`<derived>`).
 3. Run the conversion of each dataset you use: `python -B scripts/prepare_data.py {dsec,mot17,visdrone,bdd,all}`. Give
-   one dataset name per call, or `all` for these four. HIT-UAV needs no conversion.
+   one dataset name per call, or `all` for these four. HIT-UAV and KITTI need no conversion.
 
 | dataset | used for | licence / terms | redistributed here |
 |---|---|---|---|
@@ -18,6 +18,7 @@ says where to get it, what licence it has, where `configs/paths.yaml` expects it
 | VisDrone2019-MOT | training and evaluation (drone views) | no licence stated (used for research evaluation) | numbers only |
 | BDD100K | training (detection images) and evaluation (MOT val) | BDD100K licence: educational, research and not-for-profit use | numbers only, plus a list of image file names |
 | HIT-UAV | person detection on thermal drone images (the Thermal Watch app) | CC BY 4.0 (GitHub; the release archive's LICENSE: CC0 1.0) | app demo media; trained weights; the recording split |
+| KITTI tracking | the range study and S3x-v2 (training and evaluation, 2 folds) | CC BY-NC-SA 3.0 | numbers only, plus the fold split |
 
 ## DSEC-Detection (`data.dsec_det`)
 
@@ -182,6 +183,38 @@ says where to get it, what licence it has, where `configs/paths.yaml` expects it
   folds), the demo media of the app and the
   trained weights, all with attribution.
 
+## KITTI tracking (`data.kitti_tracking`, `data.kitti_images`)
+
+- **Source.** The KITTI object tracking benchmark (https://www.cvlibs.net/datasets/kitti/eval_tracking.php):
+  `data_tracking_label_2.zip` and `data_tracking_image_2.zip`. `data_tracking_calib.zip` is optional.
+- **Layout.** `<kitti_tracking>` is the `training` folder that the archives extract into:
+
+  ```
+  <kitti_tracking>/label_02/<seq>.txt
+  <kitti_tracking>/image_02/<seq>/<frame:06d>.png
+  <kitti_tracking>/calib/<seq>.txt          (optional)
+  ```
+
+  `data.kitti_images` may point to a faster copy of the `image_02` folders.
+- **Use.** Only the 21 training sequences, whose labels are public. They are split into two folds that balance the
+  pedestrians (`efpmot/data/splits/kitti_tracking_split.json`): fold A has 11 sequences, including 0019, and fold B
+  has 10. A fold's model is trained on the other fold and tested on its own, so every sequence is tested once by a
+  model that did not train on it. Run tags carry the fold they are tested on, e.g. `kitti_v8n_640s3xfoldA_s0`.
+- **Conversion.** None. The GT folder of TrackEval's KITTI evaluator (the labels, copied unchanged, and the seqmaps of
+  the folds) is written to `<derived>/kitti_tracking/gt` on first use.
+- **Classes and ignored regions** (decided before any KITTI training,
+  [`efpmot/data/kitti.py`](../efpmot/data/kitti.py)):
+  - Car and Van go to `car`, Pedestrian and Person_sitting to `pedestrian`. The official evaluator scores only car and
+    pedestrian and counts a detection of a Van or a Person_sitting as neither a hit nor a false positive, so the merge
+    changes no score.
+  - Cyclist goes to `rider`, Truck to `truck`, Tram to `train`; Misc is background.
+  - DontCare boxes (objects too far or too unclear to label) are ignored regions: greyed out in training and handled
+    by the official evaluator in evaluation.
+- **Calibration.** Without the calib files, the range study fits the camera intrinsics from the 3D labels. They agree
+  with the official calibration to within 0.2 % in focal length.
+- **Terms.** CC BY-NC-SA 3.0 (non-commercial). This repository contains aggregate numbers and the fold split
+  (sequence names) only: no images, labels or weights.
+
 ## Pretrained weights (`weights.yolov8n`, `weights.yolo11n`)
 
 Every training run starts from the Ultralytics COCO checkpoint of its model, `yolov8n.pt` or `yolo11n.pt` (AGPL-3.0,
@@ -210,5 +243,5 @@ at import time.
   sufficient statistics of HOTA (true positive, false negative and false positive counts and association sums), which
   are enough to recompute the reported comparisons.
 - DSEC ground-truth boxes, in any media.
-- VisDrone and BDD100K media or weights.
+- VisDrone, BDD100K and KITTI media or weights.
 - HIT-UAV images, videos or labels (the app demo shows frames of the sample videos; see `demo/README.md`).

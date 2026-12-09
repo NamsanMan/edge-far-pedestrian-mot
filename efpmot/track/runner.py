@@ -16,6 +16,8 @@ Writers (<outputs.results>/<dataset>_trackers/<name>/data/):
 - dsec / bdd / visdrone: BDD100K / Scalabel JSON, one entry per frame. DSEC keeps only the labelled frames, re-indexed
   in GT order; VisDrone drops outputs whose box centre lies in an ignored region of that frame (after tracking).
 - mot17: MOTChallenge text, pedestrian only, frames renumbered as in the half-split GT (frame - half_offset).
+- kitti: KITTI tracking text (frame, id, type, ..., box, ..., score), car and pedestrian only (the classes TrackEval's
+  Kitti2DBox evaluator scores), every frame.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ import numpy as np
 from .. import paths
 
 GRID = {"bytetrack": ["0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9"], "ocsort": ["0.5", "0.6", "0.7", "0.8", "0.9"]}
-NSEQ_TRACKED = {"dsec": 19, "mot17": 7, "visdrone": 17, "bdd": 200}     # files per tracker folder when complete
+NSEQ_TRACKED = {"dsec": 19, "mot17": 7, "visdrone": 17, "bdd": 200, "kitti": 21}     # files per tracker folder when complete
 DATASETS = tuple(NSEQ_TRACKED)
 
 
@@ -118,17 +120,21 @@ def _write_json(path: str, seq: str, pairs, classes: list[str]) -> None:
 
 
 def run(dataset: str, tag: str, tracker: str = "bytetrack", thr: float = 0.5, match_thresh: float = 0.8,
-        track_buffer: int = 15, name: str | None = None, cache_root: str | None = None, verbose: bool = True) -> str:
+        track_buffer: int = 15, name: str | None = None, cache_root: str | None = None, verbose: bool = True,
+        level_r: float | None = None) -> str:
     """track every <cache>/<tag>/<dataset>/*.npz and write the TrackEval input files; returns the tracker folder
-    <outputs.results>/<dataset>_trackers/<name> (name default tracker_name(tag, tracker, thr))"""
+    <outputs.results>/<dataset>_trackers/<name> (name default tracker_name(tag, tracker, thr), plus '_lv<r>' when level_r is
+    given and below 1). level_r: the r of the per-level threshold of efpmot.track.levels (P4 / P5 scores divided by r
+    before tracking); the cache needs the level column (export_dets(with_level=True))."""
     from ..data import BDD_CLASSES
     from ..data import get as get_data
     if dataset not in DATASETS:
         raise ValueError(f"unknown dataset {dataset!r}")
     D = get_data(dataset)
     classes = list(BDD_CLASSES)
-    keep_classes = ["pedestrian"] if dataset == "mot17" else None   # the MOTChallenge evaluator scores pedestrian only
-    name = name or tracker_name(tag, tracker, thr)
+    # the MOTChallenge evaluator scores pedestrian only, the KITTI evaluator car and pedestrian
+    keep_classes = {"mot17": ["pedestrian"], "kitti": ["pedestrian", "car"]}.get(dataset)
+    name = name or tracker_name(tag, tracker, thr) + (f"_lv{float(level_r)}" if level_r is not None and float(level_r) < 1.0 else "")
     cache_dir = os.path.join(cache_root or paths.require("outputs.cache"), tag, dataset)
     trk_dir = os.path.join(paths.require("outputs.results"), f"{dataset}_trackers", name)
     out_dir = os.path.join(trk_dir, "data")
@@ -140,10 +146,21 @@ def run(dataset: str, tag: str, tracker: str = "bytetrack", thr: float = 0.5, ma
     t0 = time.time()
     for fi, f in enumerate(files):
         seq = os.path.splitext(os.path.basename(f))[0]
-        z = np.load(f, allow_pickle=True); frames = list(z["frames"]); dets = _clean(list(z["dets"]), len(classes))
-        hw = D.seq_hw(seq) if dataset in ("visdrone", "mot17") else D.native_hw()
+        z = np.load(f, allow_pickle=True); frames = list(z["frames"]); raw = list(z["dets"])
+        if level_r is not None:
+            from .levels import rescale
+            raw = [rescale(d, level_r) for d in raw]
+        dets = _clean(raw, len(classes))
+        hw = D.seq_hw(seq) if dataset in ("visdrone", "mot17", "kitti") else D.native_hw()
         res = track_sequence(dets, hw, classes, tracker, thr, tr_kw, keep_classes=keep_classes)
-        if dataset == "mot17":  # every evaluation-half frame, renumbered as in the half-split GT
+        if dataset == "kitti":  # every frame; file names are the frame numbers
+            assert [int(os.path.splitext(str(fn))[0]) for fn in frames] == list(range(len(frames))), seq
+            with open(os.path.join(out_dir, seq + ".txt"), "w") as fo:
+                for i, r in enumerate(res):
+                    for x in r:
+                        fo.write(f"{i} {int(x[4])} {classes[int(x[6])]} -1 -1 -10 {x[0]:.2f} {x[1]:.2f} {x[2]:.2f} {x[3]:.2f} "
+                                 f"-1 -1 -1 -1000 -1000 -1000 -10 {x[5]:.4f}\n")
+        elif dataset == "mot17":  # every evaluation-half frame, renumbered as in the half-split GT
             off = D.half_offset(seq); fno = [D.frame_no(str(fn)) for fn in frames]
             assert fno == D.eval_frames(seq), (seq, len(fno), fno[:2], off)
             with open(os.path.join(out_dir, seq + ".txt"), "w") as fo:

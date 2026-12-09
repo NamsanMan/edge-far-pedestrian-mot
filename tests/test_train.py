@@ -61,6 +61,15 @@ class TestTrain(unittest.TestCase):
         with self.assertRaises(ValueError):
             T._cfg({"data": "dsec", "name": "x"})
 
+    def test_cfg_teacher(self):
+        """the near-range KD families (S3x-v2, efpmot.models.v2) need a teacher checkpoint; the other families refuse one"""
+        with self.assertRaises(ValueError):
+            T._cfg({"family": "yolov8n_s3x_v2", "data": "dsec", "name": "x"})
+        with self.assertRaises(ValueError):
+            T._cfg({"family": "yolov8n_s3x", "data": "dsec", "name": "x", "teacher": "t.pt"})
+        self.assertEqual(T._cfg({"family": "yolov8n_s3x_v2", "data": "dsec", "name": "x", "teacher": "t.pt"})["teacher"], "t.pt")
+        self.assertIsNone(T._cfg({"family": "yolov8n_s3x_p3damp", "data": "dsec", "name": "x"})["teacher"])
+
     def test_export_format(self):
         with TempOutputs() as tmp:
             img_dir = os.path.join(tmp, "imgs")
@@ -77,10 +86,17 @@ class TestTrain(unittest.TestCase):
                 torch.manual_seed(0)
                 ad = build("yolov8n_s3x", 8)
                 out = T.export_dets(ad, "unit", "dsec", (256, 416), device="cpu")
+                out_lv = T.export_dets(ad, "unit_lv", "dsec", (256, 416), device="cpu", with_level=True)
             finally:
                 T.get_data = orig
             with np.load(os.path.join(out, "seqA.npz"), allow_pickle=True) as z:
                 files, frames, dets = sorted(z.files), z["frames"].tolist(), list(z["dets"])
+            with np.load(os.path.join(out_lv, "seqA.npz"), allow_pickle=True) as z:
+                dets_lv = list(z["dets"])
+            for d, dl in zip(dets, dets_lv):   # with_level: the same 6 columns plus the head level (0 = P3, 1 = P4, 2 = P5)
+                d, dl = np.asarray(d, np.float32).reshape(-1, 6), np.asarray(dl, np.float32).reshape(-1, 7)
+                np.testing.assert_array_equal(dl[:, :6], d)
+                self.assertTrue(set(dl[:, 6].astype(int).tolist()) <= {0, 1, 2})
             self.assertEqual(files, ["dets", "frames"])  # numpy >= 2 takes allow_pickle as an option, not as an array
             self.assertEqual(frames, ["000000.png", "000001.png", "000002.png"])
             self.assertEqual(len(dets), 3)

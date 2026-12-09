@@ -24,7 +24,7 @@ import numpy as np
 from .. import paths
 from ..track import GRID
 
-SUBSET = {"dsec": "test", "mot17": "all", "visdrone": "all", "bdd": "all"}
+SUBSET = {"dsec": "test", "mot17": "all", "visdrone": "all", "bdd": "all", "kitti": "all"}
 
 
 # numpy >= 1.24 removed aliases TrackEval still uses. Patched at import time so that TrackEval's worker processes
@@ -139,6 +139,16 @@ def evaluate(dataset: str, trackers: list[str], subset: str | None = None, class
                            TRACKERS_TO_EVAL=trackers, PRINT_CONFIG=False, CLASSES_TO_EVAL=["pedestrian"], BENCHMARK="MOT17",
                            SPLIT_TO_EVAL="train", DO_PREPROC=True, SKIP_SPLIT_FOL=True, SEQMAP_FILE=seqmap))
         ds = trackeval.datasets.MotChallenge2DBox(ds_cfg)
+    elif dataset == "kitti":   # the official KITTI evaluator (DontCare regions, Van / Person_sitting distractors, 25 px rule)
+        from ..data import kitti
+        gt = kitti.build_gt()
+        if seqs:
+            raise ValueError("kitti: evaluate a seqmap subset (all | foldA | foldB) instead of seqs")
+        out_root = os.path.join(results, f"{dataset}_eval", out_subset)
+        ds_cfg = trackeval.datasets.Kitti2DBox.get_default_dataset_config()
+        ds_cfg.update(dict(GT_FOLDER=gt, TRACKERS_FOLDER=trk_root, OUTPUT_FOLDER=out_root, TRACKERS_TO_EVAL=trackers,
+                           PRINT_CONFIG=False, CLASSES_TO_EVAL=classes or ["car", "pedestrian"], SPLIT_TO_EVAL=subset))
+        ds = trackeval.datasets.Kitti2DBox(ds_cfg)
     else:
         raise ValueError(f"unknown dataset {dataset!r}")
     metrics = [trackeval.metrics.HOTA(), trackeval.metrics.CLEAR(), trackeval.metrics.Identity()]
