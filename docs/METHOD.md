@@ -80,6 +80,8 @@ new operator. The P3 level keeps its full depth, and P4 / P5 are unchanged.
 | P3 head (box and cls branches) | 64 ch | **32 ch** | 32 ch |
 | P3 grid at 416 x 320 | 40 x 52 (stride 8 x 8) | 40 x 104 (stride 8 y, 4 x) | 80 x 52 (stride 4 y, 8 x) |
 
+![YOLOv8n + S3x block diagram: S3x changes the stride of the four layers that enter or leave P3 and thins the P3 Detect branch to 32 channels](figures/s3x_architecture.png)
+
 - P2 has stride 4 in both axes. Layer 3 with stride (2, 1) gives P3 a stride of 8 (y) by 4 (x).
 - Layer 5 with stride (2, 4) brings P4 back to 16 x 16, so P4, P5 and everything after them are the plain YOLOv8n
   layers.

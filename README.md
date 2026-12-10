@@ -108,6 +108,8 @@ Details: [`docs/METHOD.md`](docs/METHOD.md).
 | P3 head width | 64 ch | **32 ch** |
 | P3 grid at 416 x 320 | 40 x 52 | 40 x 104 |
 
+![YOLOv8n + S3x block diagram: S3x changes the stride of the four layers that enter or leave P3 and thins the P3 Detect branch to 32 channels](docs/figures/s3x_architecture.png)
+
 - Anchors, box decoding and the loss are per-axis (`AnisoDetect`, `AnisoV8Loss`); everything else is the Ultralytics
   8.3.170 pipeline. All backbone and neck weights load from the COCO checkpoint.
 - YOLO11n port: the same edits at layers 3, 5, 14 and 17, P3 head 24 channels (+11.0 % FLOPs).

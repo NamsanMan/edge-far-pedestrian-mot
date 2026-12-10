@@ -46,6 +46,8 @@ GT box의 크기 분포를 보면(`python -B scripts/short_side_stats.py`), 영�
 
 YOLOv8n의 P3 level에서 가로 방향 격자만 두 배로 촘촘하게 바꿨다(세로 stride 8, 가로 stride 4). 기존 그래프에서 stride 네 곳만 바꾸므로 새 연산자가 없고, P4와 P5 level은 그대로이며, FLOPs는 11 % 늘어난다. 가로와 세로의 격자 간격이 달라지므로 anchor 위치, box 좌표 복원(decoding), loss는 축마다 따로 계산한다. YOLO11n에도 같은 방식으로 적용했고, 세로 방향을 촘촘하게 바꾼 S3y를 대조군으로 두었다. 자세한 설계는 [`docs/METHOD.md`](docs/METHOD.md)에 있다.
 
+![YOLOv8n + S3x 구조도: S3x는 P3로 들어가거나 P3에서 나가는 layer 네 개의 stride를 바꾸고, P3 Detect branch를 32 ch로 줄인다](docs/figures/s3x_architecture.png)
+
 ## 결과
 
 표의 각 칸은 보행자 HOTA의 차이(S3x − 기본 모델)이고, 앞이 ByteTrack, 뒤가 OC-SORT의 값이다. 추적기 threshold는 cross-fitting으로 정했고, 모델마다 seed 2\~3개로 학습한 결과를 모두 썼다. n.s.는 통계적으로 유의하지 않다는 뜻이다(randomization test에 다중 비교용 Holm 보정을 적용해 p >= 0.05). 표시가 없는 차이는 모두 S3x가 유의하게 높다.
