@@ -1,7 +1,7 @@
 # local configuration (copy of configs/paths.example.yaml with your own paths)
 /configs/paths.yaml
 
-# datasets, pretrained weights, third-party clones (see docs/DATA.md)
+# datasets, pretrained weights, third-party clones (see docs/REPRODUCE.md)
 /data/
 /weights/
 /third_party/

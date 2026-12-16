@@ -2,7 +2,7 @@
 # Copyright (c) 2026 In Ho Jeung
 """S3x-v2 (efpmot 0.3.0): S3x trained with P3 gradient damping and near-range distillation from plain YOLOv8n.
 
-Why (results/V2.md): on KITTI, S3x (v1) tracks fewer near pedestrians (0-10 m) than plain YOLOv8n. Its boxes on the
+Why (docs/REPORT.md, section 5): on KITTI, S3x (v1) tracks fewer near pedestrians (0-10 m) than plain YOLOv8n. Its boxes on the
 missed pedestrians are as good as plain's, but their P4 / P5 class scores are lower and rank worse. The S3x P3 level has
 twice the anchors of plain YOLOv8n, so the P3 head sends a larger gradient into the backbone and neck, which the P4 and
 P5 heads also read.
@@ -18,7 +18,7 @@ What (training only; the network is that of S3x):
   the class loss's normalisation (the sum of target scores). P3, background and small objects get no distillation. P4
   and P5 have the same grid in plain YOLOv8n and S3x, so the anchors match one to one.
 Neither component helps alone: damping alone leaves a near-range loss, distillation alone loses the far-range gain
-(results/V2.md, section 4).
+(docs/REPORT.md, section 5).
 
 Inference is unchanged: S3x-v2 has the same graph, parameters, FLOPs and state-dict keys as S3x, so its weights also
 load into the yolov8n_s3x family, and the teacher is only needed to train.
@@ -31,7 +31,7 @@ Families (RECIPES: base family, P3 damping factor or None, near-range KD)
 - yolov8n_p3damp_nearkd: plain YOLOv8n + both, the same-recipe control of S3x-v2.
 
 The damping factors 0.5, 0.1 and 0, the other distillation variants and the other candidates tried for the near-range
-loss are listed in docs/EXPERIMENTS_LOG.md (section "S3x-v2: the near-range loss").
+loss are listed in docs/REPORT.md (section 6, "Candidates for S3x-v2").
 """
 from __future__ import annotations
 

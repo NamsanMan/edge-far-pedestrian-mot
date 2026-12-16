@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 In Ho Jeung
-"""Per-level threshold (efpmot 0.3.0, results/V2.md): post-processing only, no retraining.
+"""Per-level threshold (efpmot 0.3.0, docs/REPRODUCE.md, section 7): post-processing only, no retraining.
 
 S3x keeps the boxes of near pedestrians but scores them lower on its P4 level than plain YOLOv8n does. The per-level
 threshold divides the score of every P4 / P5 detection by r (capped at 1) after NMS, so the effective tracker threshold of
@@ -8,7 +8,7 @@ those levels becomes r times the tracker threshold; P3 detections are left as th
 chosen together with the tracker threshold on held-out sequences (scripts/level_threshold.py: leave-one-sequence-out over
 R_GRID, ties go to r = 1). On DSEC every S3x model picks r = 1. On KITTI, S3x trained with P3 gradient damping alone
 picks 0.5-1.0 depending on the seed. S3x-v2 does not need it: its near-range distillation restores the P4 / P5 scores,
-and it is used with r = 1 (results/V2.md).
+and it is used with r = 1.
 
 Needs a detection cache with the level column: efpmot.train.export_dets(..., with_level=True) adds a 7th column with the
 head level of each detection (0 = P3, 1 = P4, 2 = P5).

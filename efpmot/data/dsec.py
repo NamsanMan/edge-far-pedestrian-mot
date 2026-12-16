@@ -2,7 +2,7 @@
 # Copyright (c) 2026 In Ho Jeung
 """DSEC-Det: RGB frames remapped to the 640x480 event-camera view, with the DSEC-Detection track labels, in the BDD class space.
 
-Layout (configs/paths.yaml data.dsec_det; docs/DATA.md):
+Layout (configs/paths.yaml data.dsec_det; docs/REPRODUCE.md):
   <dsec_det>/images/{train,test}/<seq>/images/left/distorted/*.png       (optional faster copy: data.dsec_images)
   <dsec_det>/labels/{train,test}/<seq>/object_detections/left/tracks.npy
   <dsec_det>/meta/{train,test}/<seq>/images/timestamps.txt               (maps label timestamps to image indices)

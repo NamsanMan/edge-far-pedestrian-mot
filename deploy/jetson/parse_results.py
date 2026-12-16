@@ -132,7 +132,7 @@ def markdown(rows: list[dict], power: str, log: str, trt: str) -> str:
         out += ["", line + "."]
     if other:
         out += ["", "Other P3 designs timed in the same session (their code is not part of this repository; see "
-                "`docs/EXPERIMENTS_LOG.md`):", "", "| design | canvas (W x H) | precision | median [ms] |",
+                "`docs/REPORT.md`, section 6):", "", "| design | canvas (W x H) | precision | median [ms] |",
                 "|---|---|---|---|"]
         for r in other:
             out.append(f"| {r['model']} | {r['canvas_wxh']} | {r['precision'].upper()} | {ms(r)} |")

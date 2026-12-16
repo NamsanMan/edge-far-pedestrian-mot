@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 In Ho Jeung
 """Range study on KITTI tracking: forward / lateral distance, relative velocity and 1-s-ahead position of tracked pedestrians,
-plain YOLOv8n vs YOLOv8n-S3x (efpmot.range; definitions and results: results/KITTI.md).
+plain YOLOv8n vs YOLOv8n-S3x (efpmot.range; definitions and results: docs/REPORT.md, section 5).
 
     python -B scripts/range_kitti.py select        # per fold: cue and filter noise chosen on the TRAINING sequences' GT boxes
     python -B scripts/range_kitti.py floor         # GT boxes + GT ids on the test sequences (geometry floor)
@@ -228,7 +228,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=("select", "floor", "pool", "track", "hota", "range", "stats"))
     ap.add_argument("--jobs", type=int, default=4)
-    ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS), help="pool / track / hota / range / stats: these seeds (default 0 1; results/KITTI.md uses 2 3 4 5)")
+    ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS), help="pool / track / hota / range / stats: these seeds (default 0 1; docs/REPORT.md uses 2 3 4 5)")
     a = ap.parse_args()
     SEEDS = tuple(a.seeds)
     os.makedirs(OUT, exist_ok=True)

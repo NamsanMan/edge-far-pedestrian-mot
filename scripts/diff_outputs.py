@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 In Ho Jeung
-"""Compare pipeline outputs with a reference copy (reproduction checks, docs/PORT_VERIFICATION.md).
+"""Compare pipeline outputs with a reference copy (reproduction checks; docs/REPORT.md, section 8).
 
     python -B scripts/diff_outputs.py cache    NEW_DIR REF_DIR       # <cache>/<tag>/<dataset>/ folders of .npz files
     python -B scripts/diff_outputs.py trackers NEW_DIR REF_DIR       # <results>/<dataset>_trackers/<name>/ folders

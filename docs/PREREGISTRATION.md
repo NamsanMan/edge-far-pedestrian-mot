@@ -8,7 +8,7 @@ written down. They are reproduced here with their dates. Only these edits were m
 - lines that scheduled the training jobs were removed;
 - scratch and backup paths were removed.
 
-The outcomes are in [`PROTOCOL.md`](PROTOCOL.md#pre-registered-tests-outcomes) and
+The outcomes are in [`REPORT.md`](REPORT.md#42-pre-registered-predictions) and
 [`results/RESULTS.md`](../results/RESULTS.md).
 
 Notation:

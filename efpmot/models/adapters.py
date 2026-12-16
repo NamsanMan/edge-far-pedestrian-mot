@@ -34,7 +34,7 @@ def coco_weights(key: str) -> str:
     """path of a COCO checkpoint from configs/paths.yaml (weights.yolov8n | weights.yolo11n); it must exist"""
     w = paths.require(f"weights.{key}")
     if not os.path.isfile(w):
-        raise FileNotFoundError(f"{w} missing: training starts from the Ultralytics COCO checkpoint {key}.pt (docs/DATA.md)")
+        raise FileNotFoundError(f"{w} missing: training starts from the Ultralytics COCO checkpoint {key}.pt (docs/REPRODUCE.md)")
     return w
 
 

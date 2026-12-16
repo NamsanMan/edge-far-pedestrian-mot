@@ -2,7 +2,7 @@
 # Copy this file to configs/paths.yaml (git-ignored) and edit it. Set the environment variable EFPMOT_PATHS to read
 # another file instead. Relative paths are resolved against the repository root; null means "not set / not used".
 # Dataset folders are only read. Everything the code writes goes under `outputs` (and `derived` for converted labels).
-# How to download and lay out each dataset: docs/DATA.md.
+# Where to get each dataset and how to convert it: docs/REPRODUCE.md, section 3.
 
 data:
   # DSEC-Det (dsec.ifi.uzh.ch + github.com/uzh-rpg/dsec-det). Layout under this root:

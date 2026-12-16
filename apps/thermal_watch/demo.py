@@ -82,7 +82,7 @@ def main():
     a = ap.parse_args()
     vdir = a.videos or paths.get("data.hituav_videos")
     if not vdir or not os.path.isdir(vdir):
-        raise SystemExit("give --videos: the video_sample folder of the HIT-UAV repository (docs/DATA.md)")
+        raise SystemExit("give --videos: the video_sample folder of the HIT-UAV repository (docs/REPRODUCE.md)")
     sub = max(1, int(round(a.fps / SRC_FPS)))
     size = tuple(int(v) for v in a.size.lower().split("x"))
     od = paths.out("results", "thermal_watch")

@@ -2,6 +2,23 @@
 
 Each version is a tag of this repository. Its weights are attached to the GitHub Release of the same name.
 
+## Unreleased
+
+### Added
+
+- **S3x-v2 on MOT17, VisDrone and BDD100K** (seeds 0 and 1, the released recipe unchanged; statistics in
+  `results/stats`). Its pedestrian HOTA does not differ significantly from S3x on MOT17 and VisDrone. On BDD100K it
+  is significantly lower than S3x (−1.32 / −1.34 with ByteTrack / OC-SORT). Table:
+  [`docs/REPORT.md`](docs/REPORT.md), section 5.
+
+### Changed
+
+- **Documentation.** The documents on the method, the protocol, the experiment log, the port verification, the
+  datasets, the KITTI range study and S3x-v2 are merged into two: [`docs/REPORT.md`](docs/REPORT.md) and
+  [`docs/REPRODUCE.md`](docs/REPRODUCE.md). The READMEs, the model card and the READMEs of Thermal Watch and the
+  Jetson benchmark are shortened. No earlier number changed. The earlier documents are in the
+  [v0.3.0 tag](https://github.com/NamsanMan/edge-far-pedestrian-mot/tree/v0.3.0).
+
 ## v0.3.0 (2026-12-09): S3x-v2
 
 ### Added
@@ -13,13 +30,13 @@ Each version is a tag of this repository. Its weights are attached to the GitHub
   - On KITTI it brings near pedestrians back to the plain level on average and covers more far pedestrians.
     Pedestrian coverage at 0–10 m is 65.8 % for plain YOLOv8n, 62.1 % for S3x and 68.9 % for S3x-v2; at 20–30 m it
     is 10.5 %, 11.2 % and 15.4 % (ByteTrack, training seeds 2–5). OC-SORT gives the same picture (+3.4 and +5.9
-    points against plain). Seed by seed, the near range varies around the plain level (results/V2.md, section 5).
+    points against plain). Seed by seed, the near range varies around the plain level (`docs/REPORT.md`, section 5).
   - On DSEC its pedestrian HOTA is 33.39 against 33.80 for S3x with ByteTrack, a difference that is not significant.
   - `scripts/train.py --teacher` (`efpmot.train.train(teacher=...)`) gives the plain teacher, a checkpoint trained on
     the same data; on KITTI, the same fold and seed.
   - Ablation and control families: `yolov8n_s3x_p3damp` and `yolov8n_s3x_nearkd` (each part alone),
     `yolov8n_p3damp` and `yolov8n_p3damp_nearkd` (plain YOLOv8n with damping, and with both parts).
-  - Details and limits: [`results/V2.md`](results/V2.md).
+  - Details and limits: [`docs/REPORT.md`](docs/REPORT.md), section 5.
 - **Per-level threshold** ([`efpmot/track/levels.py`](efpmot/track/levels.py)). After NMS it divides the scores of
   P4 / P5 detections by a per-model factor r, chosen with the tracker threshold on held-out sequences. For the tracker
   this is close to a threshold r times lower for P4 / P5 detections.
@@ -32,7 +49,7 @@ Each version is a tag of this repository. Its weights are attached to the GitHub
   a 192 x 640 canvas, training, detection export, tracking and the official KITTI evaluator.
 - **Range study on KITTI** ([`efpmot/range`](efpmot/range), [`scripts/range_kitti.py`](scripts/range_kitti.py)). It
   measures the forward and lateral distance, relative speed and 1-s-ahead position of tracked pedestrians from one
-  camera, by distance band. Results: [`results/KITTI.md`](results/KITTI.md).
+  camera, by distance band. Results: [`docs/REPORT.md`](docs/REPORT.md), section 5.
 - Release weight `yolov8n_s3x_v2_dsec_416x320_s0.pt` (teacher: `yolov8n_plain_dsec_416x320_s0.pt`), plus DSEC
   statistics of S3x-v2 and its ablations in `results/stats/dsec`.
 - Framework figure of S3x-v2: [`docs/figures/s3x_v2_framework.png`](docs/figures/s3x_v2_framework.png).

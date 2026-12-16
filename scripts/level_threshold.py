@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 In Ho Jeung
 """Per-level threshold: choose r (efpmot.track.levels) together with the tracker threshold, and tabulate KITTI coverage by
-distance (results/V2.md; its tables use the "base" columns, r = 1). P4 / P5 scores are divided by r, which gives those
+distance (docs/REPORT.md, section 5; its tables use the "base" columns, r = 1). P4 / P5 scores are divided by r, which gives those
 levels a threshold r times lower. Post-processing only: the trained detectors are not changed.
 
 Each arm is NAME=VAR:SEEDS, e.g. --arm plain=640:0,1,2,3 --arm v1=640s3x:0,1,2,3 --arm v2=640s3xv2:2,3,4,5. VAR is the

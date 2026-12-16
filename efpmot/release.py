@@ -15,7 +15,7 @@ results/hituav/<run>.json, op.pedestrian.thr; results/HITUAV.md).
 
 S3x-v2 files (family yolov8n_s3x_v2, efpmot 0.3.0) also carry teacher = the release file of the plain YOLOv8n that
 taught it (near-range distillation, efpmot.models.v2): the same data and seed. The teacher is only needed to retrain;
-inference uses the S3x-v2 file alone, with one tracker threshold for every level (results/V2.md).
+inference uses the S3x-v2 file alone, with one tracker threshold for every level (docs/REPORT.md, section 5).
 """
 from __future__ import annotations
 

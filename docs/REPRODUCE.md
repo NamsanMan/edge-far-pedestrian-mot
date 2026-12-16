@@ -1,90 +1,135 @@
 # Reproduce
 
-S3x is this repository's edit of YOLOv8n and YOLO11n: four stride changes that make the finest detection grid (P3)
-twice as fine horizontally. S3y refines the vertical axis instead and serves as the control. The canvas is the detector
-input size, for example 416 x 320. The [README](../README.md) explains these terms in more detail.
+There are three levels, from the cheapest to the full pipeline. All commands run from the repository root.
 
-There are three levels, from the cheapest to the full pipeline:
+1. **Tables from the shipped statistics** (section 1): minutes on a CPU, no dataset.
+2. **Evaluate the release weights** (section 4): one GPU and the DSEC, MOT17 or HIT-UAV data.
+3. **Full pipeline** (sections 5 to 7): train, export the detections, track, evaluate and compare. No KITTI-trained
+   weights are released, so the KITTI results need this level.
 
-1. **Tables from the shipped statistics**: takes minutes on a CPU and needs no dataset.
-2. **Evaluate the release weights**: needs one GPU and the DSEC, MOT17 or HIT-UAV data. No KITTI-trained weights are
-   released, so the KITTI results need training: see [KITTI: range study and S3x-v2](#kitti-range-study-and-s3x-v2).
-3. **Full pipeline per arm**: train, export the detections, track, evaluate and compare. An arm is one detector
-   variant, for example YOLOv8n + S3x on the 416 x 320 canvas, trained with several seeds.
+The terms used here (canvas, plain, S3x, S3y, cross-fitting) are explained in [`REPORT.md`](REPORT.md).
 
-All commands run from the repository root.
+## Install and test
 
-**Install.**
 1. Python 3.10-3.13.
-2. Install PyTorch with CUDA from https://pytorch.org first (for example the CUDA 12.x wheel for your driver). On
-   Windows, `pip` from PyPI installs a CPU-only build, which is enough for level 1 and the tests but far too slow for training.
+2. Install PyTorch with CUDA from https://pytorch.org first. On Windows, `pip` from PyPI installs a CPU-only build,
+   which is enough for level 1 and the tests but far too slow for training.
 3. `pip install -e .` (add `.[dev]` for the FLOPs test, `.[deploy]` for the ONNX export).
 
-Tested with Python 3.10, torch 2.8.0 + CUDA 12.9, ultralytics 8.3.170, boxmot 25.0.0, numpy 2.2.6. Levels 2 and 3 need
-the dataset and output folders set in `configs/paths.yaml` ([`DATA.md`](DATA.md)). Below, `<runs>`, `<cache>`,
-`<results>` and `<derived>` stand for its output folders `outputs.runs`, `outputs.cache`, `outputs.results` and
-`outputs.derived`. The scripts also run without `pip install -e .`, as `python -B scripts/...`, if the dependencies are
-installed.
-
-**Tests** run on a CPU and need no dataset; tests that need data or optional packages are skipped:
+Tested with Python 3.10, torch 2.8.0 + CUDA 12.9, ultralytics 8.3.170, boxmot 25.0.0, numpy 2.2.6.
 
 ```bash
-python -B -m unittest discover -s tests
+python -B -m unittest discover -s tests                      # CPU, no dataset; tests that need data skip themselves
 python -B apps/thermal_watch/tests/test_thermal_watch.py
 ```
 
-[`PORT_VERIFICATION.md`](PORT_VERIFICATION.md) records how this code was checked against the original research outputs,
-with the measured differences.
-
 ## 1. Tables from `results/stats` (no dataset)
 
-The published contrasts are the comparisons of two arms listed in `results/contrasts.yaml` and
-`results/contrasts_detectors.yaml`. For every run behind them, `results/stats/<dataset>/<tag>__<tracker>__<class>.npz`
-holds the HOTA sufficient statistics of each sequence at each tracker threshold: the counts and association sums from
-which HOTA, the standard multi-object tracking score, is recomputed exactly. `<tag>` is the run tag, the name of one
-trained model: `dsec_v8n_416s3x_s0`, for example, is YOLOv8n + S3x trained on DSEC at the 416 x 320 canvas with seed 0
-(scheme in section 3). The comparison protocol ([`PROTOCOL.md`](PROTOCOL.md)) reads these files directly.
+For every run, `results/stats/<dataset>/<tag>__<tracker>__<class>.npz` holds the HOTA statistics of each sequence at
+each tracker threshold: the counts and sums from which HOTA is recomputed exactly. `<tag>` is the run tag, the name of
+one trained model (section 5).
 
 ```bash
-# one contrast (prints the JSON of the comparison: HOTA A / B, d, CIs, p_AR, TOST, ...)
+# one comparison: prints the HOTA of both arms, the difference d, its intervals and p-values
 python -B scripts/compare.py --one dsec v8n 416s3x 416 --cls pedestrian --trk bytetrack
-python -B scripts/compare.py --one mot17 v8n 416s3x 416 --cls pedestrian --trk ocsort
-python -B scripts/compare.py --one visdrone v8n 640s3x 704x384 --cls pedestrian --trk bytetrack
-
-# every published contrast -> results/summary/*.json and results/RESULTS.md
+# every published comparison -> results/summary/*.json and results/RESULTS.md
 python -B scripts/compare.py --table results/contrasts.yaml
-
-# the comparison with other detectors on DSEC -> results/summary_detectors/, results/DETECTORS.md
+# other detectors on DSEC -> results/DETECTORS.md
 python -B scripts/compare.py --detectors results/contrasts_detectors.yaml
+# HIT-UAV -> results/HITUAV.md
+python -B scripts/evaluate_hituav.py --table
 ```
 
-`--one DATA DET A B` compares arm A with arm B for one detector on one dataset: `--one dsec v8n 416s3x 416` compares the
-runs `dsec_v8n_416s3x_s*` (S3x) with `dsec_v8n_416_s*` (plain); `--cls` and `--trk` pick the class and the tracker.
-In its JSON, d is the HOTA of A minus that of B, the CIs are bootstrap confidence intervals of d, p_AR is the p-value of
-the paired randomisation test and TOST is the equivalence test ([`PROTOCOL.md`](PROTOCOL.md)).
+- `--one DATA DET A B` compares arm A with arm B for one detector on one dataset. An arm is one detector variant
+  trained with several seeds: `--one dsec v8n 416s3x 416` compares the runs `dsec_v8n_416s3x_s*` (S3x) with
+  `dsec_v8n_416_s*` (plain).
+- The bootstrap and the randomisation test use seed 0 and 10,000 draws, so the output is deterministic. The CI run
+  executes the table commands and fails if a table changes.
 
-The bootstrap and the randomisation test use seed 0 and B = 10,000 random draws, so the output is deterministic.
+## 2. Setup for the other levels
 
-## 2. Evaluate the release weights
+- **Paths.** Copy `configs/paths.example.yaml` to `configs/paths.yaml` and set the paths. Its comments give the folder
+  layout of every dataset. To use another file, set the environment variable `EFPMOT_PATHS`. Dataset folders are only
+  read; everything the code writes goes under `outputs.*`. Below, `<runs>`, `<cache>`, `<results>` and `<derived>`
+  stand for `outputs.runs`, `outputs.cache`, `outputs.results` and `outputs.derived`.
+- **Starting checkpoints.** Every training run starts from the Ultralytics COCO checkpoint `yolov8n.pt` or
+  `yolo11n.pt` (AGPL-3.0, https://github.com/ultralytics/assets/releases). Put them in `weights/`.
+- **Release weights.** Download them from the Releases page into `release_assets/` and check them with
+  `sha256sum -c SHA256SUMS.txt`. The [model card](../release_assets/MODEL_CARD.md) lists the files.
+- **TrackEval** (MIT) computes the metrics. Use the commit that the reported numbers were computed with. It is
+  imported from this folder and does not need to be installed:
 
-The release files on the GitHub Releases page hold plain YOLOv8n and YOLOv8n + S3x, trained with seed 0 on DSEC, on
-MOT17 and on each of the two HIT-UAV folds, recA and recB. HIT-UAV is a thermal drone dataset, and its two folds are
-recording-disjoint: no recording appears in both the training and the test part of a fold. Each file is a bare fp32
-state dict, that is, a `torch.save` of `model.state_dict()` and nothing else. Put them in `release_assets/` and check
-them with `sha256sum -c SHA256SUMS.txt`. The model card
-[`release_assets/MODEL_CARD.md`](../release_assets/MODEL_CARD.md) is published with them. `efpmot/release.py` maps
-each file to its run tag, model family (`--family`) and canvas:
+  ```bash
+  git clone https://github.com/JonathonLuiten/TrackEval third_party/TrackEval
+  git -C third_party/TrackEval checkout 12c8791b303e0a0b50f753af204249e622d0281a
+  ```
 
-| File | Run tag | Family | Canvas H x W |
+## 3. Datasets
+
+No dataset, label file or detection cache is part of this repository; their licences are in
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). Convert each dataset you use once with
+`python -B scripts/prepare_data.py {dsec,mot17,visdrone,bdd}`. The converted labels go to `<derived>`. HIT-UAV and
+KITTI need no conversion.
+
+| dataset (key in `paths.yaml`) | source | training | evaluation |
 |---|---|---|---|
-| `yolov8n_plain_dsec_416x320_s0.pt` | `dsec_v8n_416_s0` | `yolov8n` | 320 x 416 |
-| `yolov8n_s3x_dsec_416x320_s0.pt` | `dsec_v8n_416s3x_s0` | `yolov8n_s3x` | 320 x 416 |
-| `yolov8n_plain_mot17_416x256_s0.pt` | `mot_v8n_416_s0` | `yolov8n` | 256 x 416 |
-| `yolov8n_s3x_mot17_416x256_s0.pt` | `mot_v8n_416s3x_s0` | `yolov8n_s3x` | 256 x 416 |
-| `yolov8n_plain_hituav-recA_416x320_s0.pt` | `hit_v8n_416recA_s0` | `yolov8n` | 320 x 416 |
-| `yolov8n_s3x_hituav-recA_416x320_s0.pt` | `hit_v8n_416s3xrecA_s0` | `yolov8n_s3x` | 320 x 416 |
-| `yolov8n_plain_hituav-recB_416x320_s0.pt` | `hit_v8n_416recB_s0` | `yolov8n` | 320 x 416 |
-| `yolov8n_s3x_hituav-recB_416x320_s0.pt` | `hit_v8n_416s3xrecB_s0` | `yolov8n_s3x` | 320 x 416 |
+| DSEC-Detection (`data.dsec_det`) | https://dsec.ifi.uzh.ch, labels from https://github.com/uzh-rpg/dsec-det | every 2nd labelled frame of the official train sequences | the 13 official test sequences, from 8 drives |
+| MOT17 (`data.mot17_train`) | https://motchallenge.net, train split, the FRCNN folders | first half of each of the 7 sequences, 2,664 frames | the second halves, 2,652 frames |
+| VisDrone2019-MOT (`data.visdrone_mot`) | https://github.com/VisDrone/VisDrone-Dataset | the 56 train sequences | the 17 test-dev sequences |
+| BDD100K (`data.bdd_det`, `data.bdd_mot_val_*`) | https://bdd-data.berkeley.edu | 35,000 detection images | MOT val, 200 videos |
+| HIT-UAV (`data.hituav`) | `HIT-UAV.zip` v1.2.1 from https://github.com/suojiashun/HIT-UAV-Infrared-Thermal-Dataset | the train part of a fold | the test part of that fold |
+| KITTI tracking (`data.kitti_tracking`) | https://www.cvlibs.net/datasets/kitti/eval_tracking.php, labels and left colour images | the other fold | one of two folds of the 21 training sequences |
+
+Every detector head has the 8 BDD100K classes in this order: pedestrian, rider, car, bus, truck, train, motorcycle,
+bicycle. The rules below decide which boxes are trained and scored.
+
+- **DSEC.**
+  - The images are the left RGB images remapped to the 640 x 480 event-camera view, as distributed for
+    DSEC-Detection. Each sequence also needs its `images/timestamps.txt` from the DSEC image archives.
+  - Only labelled frames are evaluated. The unlabelled frames come in long runs, and tracker outputs on them are
+    dropped.
+  - The split file `efpmot/data/splits/dsec_det_split.json` is the official one.
+- **MOT17.**
+  - The test labels are not public, so each train sequence is split in half, as in CenterTrack: with n frames, frames
+    1 to n//2 + 1 are for training and the rest for evaluation. `prepare_data.py mot17` writes the ground truth of
+    the evaluation halves, with frames renumbered from 1.
+  - Only class 1 (pedestrian) is trained. The distractor classes 2, 7, 8 and 12 are filled with grey in the training
+    images. In evaluation the official TrackEval preprocessing removes them.
+- **VisDrone.**
+  - `pedestrian` is category 1 only, and `people` (2) is trained as rider. `car` is category 4 only, and van (5) is
+    trained in the `train` output, which is otherwise unused. Tricycles go to motorcycle.
+  - Categories 0 and 11 are ignored regions. They are filled with grey in training, and tracker outputs centred in
+    one are dropped.
+  - These rules were fixed before any VisDrone training ([`PREREGISTRATION.md`](PREREGISTRATION.md)).
+- **BDD100K.**
+  - Training needs the 100k images zip and the legacy `bdd100k_labels.zip`.
+    `python -B scripts/prepare_data.py bdd --images_zip <images zip> --labels_zip <labels zip>` extracts them and
+    builds the 35k subset from the file list `efpmot/data/splits/bdd_det_train_35k.txt`.
+  - The MOT val ground truth in the format TrackEval reads is inside `data.zip` of the TrackEval repository, under
+    `data/gt/bdd100k/bdd100k_val`.
+  - The detection val split is not used: its images come from the same videos as MOT val.
+- **HIT-UAV.**
+  - It has 2,898 thermal images (640 x 512) with boxes and no track IDs.
+  - The official split puts images of the same recording in training and test, which inflates person AP50 by about
+    20 points. The splits used here are in `efpmot/data/splits/hituav_split.json`. In the folds `recA` and `recB`
+    every recording is in one part only. `altLH` trains at 60-90 m altitude and tests at 100-130 m.
+  - Person, Car, Bicycle and OtherVehicle map to pedestrian, car, bicycle and truck. DontCare boxes are left out of
+    training and ignored in evaluation.
+  - Within a recording, the file numbers follow a text sort of the frame index (0, 1, 10, ..., 19, 2, ...), not time.
+    `efpmot.data.hituav.recording_time_indices` maps them back to time order.
+  - The five sample videos (`data.hituav_videos`) are used only by Thermal Watch.
+- **KITTI.**
+  - The 21 training sequences are split into two folds that balance the pedestrians
+    (`efpmot/data/splits/kitti_tracking_split.json`). A fold's model is trained on the other fold, and a run tag
+    carries the fold it is tested on.
+  - Car and Van go to car, Pedestrian and Person_sitting to pedestrian, Cyclist to rider. The official evaluator
+    ignores Van and Person_sitting, so the merge changes no score. DontCare regions are filled with grey in training.
+  - The calibration files are optional. Without them the range study fits the camera intrinsics from the 3D labels,
+    within 0.2 % of the official focal length.
+
+## 4. Evaluate the release weights
+
+`efpmot/release.py` maps each release file to its run tag, model family and canvas.
 
 ```bash
 # detections of the evaluation frames -> <cache>/dsec_v8n_416s3x_s0/dsec/*.npz
@@ -97,30 +142,28 @@ python -B scripts/evaluate.py --dataset dsec --tag dsec_v8n_416s3x_s0
 python -B scripts/extract_stats.py --eval_root <results> --dataset dsec --tags dsec_v8n_416s3x_s0
 ```
 
-- `export_dets.py` takes the family and canvas of a release file from `efpmot/release.py`, by file name. Without
-  `--weights`, it loads your own training checkpoint `<runs>/<name>/last.pth` (`<name>` is the `--name` run tag) if that
-  file exists, and otherwise the release file of that run tag.
 - For MOT17, use `--data mot17` (for `export_dets.py`) or `--dataset mot17` (for the other scripts) and the `mot_*`
-  tags. First run `python -B scripts/prepare_data.py mot17` once: it writes the ground truth of the evaluation halves
-  (each MOT17 training sequence is split into a first half for training and a second half for evaluation).
-- The release checkpoints are bit-identical to the trained ones. Detections re-exported on a different GPU can still
-  differ from the published ones by FP16 rounding, which can change individual tracker decisions.
-- The HIT-UAV release files are scored on person detection only, because HIT-UAV has no track IDs:
+  tags.
+- Without `--weights`, `export_dets.py` loads your own checkpoint `<runs>/<name>/last.pth` if it exists, and otherwise
+  the release file of that run tag.
+- The release checkpoints are bit-identical to the trained ones. Detections exported on a different GPU can still
+  differ by FP16 rounding, which can change individual tracker decisions.
+- The HIT-UAV files are scored on person detection only:
 
   ```bash
-  # export val + test, evaluate -> outputs/results/hituav/hit_v8n_416s3xrecA_s0.json (without --out: results/hituav/, the shipped file)
   python -B scripts/evaluate_hituav.py hit_v8n_416s3xrecA_s0 --weights release_assets/yolov8n_s3x_hituav-recA_416x320_s0.pt --out outputs/results/hituav
   # differences to the shipped results
   python -B scripts/evaluate_hituav.py --compare results/hituav --out outputs/results/hituav
   ```
 
-## 3. Full pipeline per arm
+## 5. Train and evaluate an arm
 
-The table below lists the arms; each arm is trained once per seed. Run tags, as used in `results/`, have the form
-`<prefix>_<det>_<variant>_s<seed>`: dataset prefix, detector, variant (the arm column of the table) and seed.
+Run tags have the form `<prefix>_<det>_<variant>_s<seed>`. The prefix is `dsec_`, `mot_`, `vis_` (VisDrone) or
+`bdd_`, and the detector is `v8n` or `y11n`. For example, `mot_v8n_480x256_s1` is plain YOLOv8n on MOT17 at 480 x 256
+with seed 1.
 
 ```bash
-python -B scripts/prepare_data.py dsec                    # converted labels -> <derived> (once per dataset you use)
+python -B scripts/prepare_data.py dsec                    # once per dataset
 python -B scripts/train.py --family yolov8n_s3x --data dsec --name dsec_v8n_416s3x_s0 --seed 0
 #   -> <runs>/dsec_v8n_416s3x_s0/{last.pth, log.txt}; exports the detection cache at the end (unless --no_export)
 python -B scripts/track.py --dataset dsec --tag dsec_v8n_416s3x_s0 --tracker all
@@ -135,76 +178,57 @@ python -B scripts/compare.py --one dsec v8n 416s3x 416 --cls pedestrian --trk by
 |---|---|---|---|---|---|
 | dsec | `416` | yolov8n | 320 416 | 6 | 0, 1, 2 |
 | dsec | `416s3x` / `416s3y` | yolov8n_s3x / yolov8n_s3y | 320 416 | 6 | 0, 1 |
-| dsec | `448x352` (compute-matched uniform) | yolov8n | 352 448 | 6 | 0, 1 |
+| dsec | `448x352` (same FLOPs as S3x) | yolov8n | 352 448 | 6 | 0, 1 |
 | dsec | `640` (reference) | yolov8n | 480 640 | 6 | 0, 1, 2 |
 | dsec | y11n `416` / `416s3x` | yolo11n / yolo11n_s3x | 320 416 | 6 | 0, 1 |
 | mot17 | `416`, `416s3x`, `416s3y` | yolov8n, yolov8n_s3x, yolov8n_s3y | 256 416 | 55 | 0, 1 |
-| mot17 | `480x256` (compute-matched) | yolov8n | 256 480 | 55 | 0, 1 |
+| mot17 | `480x256` (same FLOPs as S3x) | yolov8n | 256 480 | 55 | 0, 1 |
 | visdrone | `640`, `640s3x`, `640s3y` | yolov8n, yolov8n_s3x, yolov8n_s3y | 384 640 | 6 | 0, 1 |
-| visdrone | `704x384` (compute-matched) | yolov8n | 384 704 | 6 | 0, 1 |
+| visdrone | `704x384` (same FLOPs as S3x) | yolov8n | 384 704 | 6 | 0, 1 |
 | bdd | v8n `416`, `416s3x` | yolov8n, yolov8n_s3x | 256 416 | 6 | 0, 1, 2 / 0, 1 |
-| bdd | v8n `480x256` | yolov8n | 256 480 | 6 | 0, 1 |
+| bdd | v8n `480x256` (same FLOPs as S3x) | yolov8n | 256 480 | 6 | 0, 1 |
 | bdd | v8n `640` (reference) | yolov8n | 384 640 | 6 | 0, 1, 2 |
 | bdd | y11n `416`, `416s3x`, `480x256` | yolo11n, yolo11n_s3x, yolo11n | 256 416 / 256 416 / 256 480 | 6 | 0, 1 |
 
-- The tag prefixes are `dsec_`, `mot_`, `vis_` (VisDrone) and `bdd_` (BDD100K); the detector is `v8n` (YOLOv8n) or
-  `y11n` (YOLO11n). For example, `mot_v8n_480x256_s1` is plain YOLOv8n on MOT17 at 480 x 256 with seed 1, and
-  `bdd_y11n_416s3x_s0` is YOLO11n + S3x on BDD100K at 416 x 256 with seed 0.
-- The variants `448x352`, `480x256` and `704x384` (compute-matched uniform) put the plain model on a larger input with
-  about the same FLOPs as S3x. The variant `640` on DSEC and BDD100K (reference) puts it on a 640-wide canvas, with
-  about 2.1x the FLOPs of S3x.
-- Every arm is trained with batch size 16, 4 data-loader workers, learning rate 0.000833 and weight decay 5e-4. DSEC
-  uses every 2nd labelled frame for training; the other datasets use every frame.
-- To smoke-test the training loop without writing a checkpoint or an export, run
+- Every arm is trained with batch size 16, 4 data-loader workers, learning rate 0.000833 and weight decay 5e-4.
+- To smoke-test the training loop without writing a checkpoint, run
   `python -B scripts/train.py --family yolov8n_s3x --data mot17 --name smoke --max_iters 30`.
 
-## HIT-UAV, the Thermal Watch app and Jetson latency
-
-HIT-UAV is used for person detection on thermal drone images ([`DATA.md`](DATA.md)). The commands below train and
-evaluate one run, YOLOv8n + S3x on fold recA with seed 0:
+## 6. HIT-UAV
 
 ```bash
-python -B scripts/prepare_data.py hituav      # optional: rebuilds the shipped efpmot/data/splits/hituav_split.json and checks it
 python -B scripts/train.py --family yolov8n_s3x --data hituav --split recA --name hit_v8n_416s3xrecA_s0 --seed 0
 python -B scripts/evaluate_hituav.py hit_v8n_416s3xrecA_s0 --out outputs/results/hituav
-python -B scripts/evaluate_hituav.py --table  # results/HITUAV.md from the shipped results/hituav/*.json
 ```
 
-- Run tags are `hit_v8n_<variant><fold>_s<seed>`. Variants: `416` (yolov8n), `416s3x` (yolov8n_s3x), `416s3y`
-  (yolov8n_s3y), `448x352` (yolov8n, `--hw 352 448`), `640` (yolov8n, `--hw 512 640`), `640s3x` (yolov8n_s3x,
-  `--hw 512 640`, official split only). The folds are `recA` and `recB` (recording-disjoint, see section 2) and
-  `altLH`, which trains at 60-90 m altitude and tests at 100-130 m. A tag without a fold marker uses the official split
-  and is trained without `--split`. A tag whose fold marker does not match `--split` is rejected.
-- The default number of epochs gives every split the same budget of ~9,060 iterations: official 72, recA 116, recB 118,
-  altLH 112. [`results/HITUAV.md`](../results/HITUAV.md) lists the seeds of each arm.
-- Thermal Watch is the person-search app; [`apps/thermal_watch/README.md`](../apps/thermal_watch/README.md) describes
-  its live and review screens, the demo video and the tests. It needs the HIT-UAV release files, or training checkpoints
-  given with `--family`, `--hw` and `--thr` (the person score threshold). The demo also needs the five HIT-UAV sample
-  videos, whose folder is set by `data.hituav_videos` in `configs/paths.yaml`.
-- Jetson Orin Nano latency: [`deploy/jetson/README.md`](../deploy/jetson/README.md). Export the detectors to ONNX on the
-  PC, run `bench.sh` on the Jetson to build and time the TensorRT engines, then run `parse_results.py` back on the PC.
+- Run tags are `hit_v8n_<variant><fold>_s<seed>`. The variants are `416`, `416s3x`, `416s3y`, `448x352`
+  (`--hw 352 448`), `640` (`--hw 512 640`) and `640s3x` (`--hw 512 640`, official split only). The fold is `recA`,
+  `recB` or `altLH`; a tag without a fold uses the official split and is trained without `--split`.
+- The default epochs give every split the same budget of about 9,060 iterations.
+  [`results/HITUAV.md`](../results/HITUAV.md) lists the seeds of each arm.
+- `python -B scripts/prepare_data.py hituav` rebuilds the shipped split file from the dataset and checks it.
+- The app that uses these models: [`apps/thermal_watch`](../apps/thermal_watch/README.md).
 
-## KITTI: range study and S3x-v2
+## 7. KITTI: range study and S3x-v2
 
-KITTI tracking ([`DATA.md`](DATA.md)) is trained in two folds, so each arm and seed needs two runs, `--split A` and
-`--split B`. Run tags are `kitti_v8n_<variant>fold<A|B>_s<seed>`, with these variants:
+KITTI is trained in two folds, so each arm and seed needs two runs, `--split A` and `--split B`. Run tags are
+`kitti_v8n_<variant>fold<A|B>_s<seed>`. The canvas (192 x 640 as H x W) and the 36 epochs per fold are the defaults.
 
 | variant | `--family` | model | `--teacher` |
 |---|---|---|---|
 | `640` | `yolov8n` | plain YOLOv8n | |
 | `640s3x` | `yolov8n_s3x` | S3x | |
 | `640s3xv2` | `yolov8n_s3x_v2` | S3x-v2 | needed |
-| `640s3xp3damp` | `yolov8n_s3x_p3damp` | ablation: S3x with damping alone | |
-| `640s3xnearkd` | `yolov8n_s3x_nearkd` | ablation: S3x with near-range KD alone | needed |
-| `640p3damp` | `yolov8n_p3damp` | control: plain with damping | |
+| `640s3xp3damp` | `yolov8n_s3x_p3damp` | S3x with damping only | |
+| `640s3xnearkd` | `yolov8n_s3x_nearkd` | S3x with distillation only | needed |
+| `640p3damp` | `yolov8n_p3damp` | plain with damping | |
 | `640p3dampnearkd` | `yolov8n_p3damp_nearkd` | control: plain with the S3x-v2 recipe | needed |
 
-The teacher is the plain run (`640`) of the same fold and seed, so train that one first. The canvas, 192 x 640, and
-the 36 epochs per fold are the defaults. `<runs>` below is `outputs.runs` of `configs/paths.yaml`.
+The teacher is the plain run (`640`) of the same fold and seed, so train that one first. The results in section 5 of
+the report use seeds 2 to 5 of every arm, and seeds 6 and 7 for the seed check.
 
 ```bash
-# seed 2 of S3x-v2: the plain teacher of each fold first, then S3x-v2 taught by it.
-# Repeat for the arms of results/V2.md, each with seeds 2-5 (seeds 6-7 for section 5).
+# seed 2 of S3x-v2: the plain teacher of each fold first, then S3x-v2 taught by it
 python -B scripts/train.py --family yolov8n --data kitti --split A --name kitti_v8n_640foldA_s2 --seed 2
 python -B scripts/train.py --family yolov8n --data kitti --split B --name kitti_v8n_640foldB_s2 --seed 2
 python -B scripts/train.py --family yolov8n_s3x_v2 --data kitti --split A --name kitti_v8n_640s3xv2foldA_s2 --seed 2 \
@@ -212,12 +236,12 @@ python -B scripts/train.py --family yolov8n_s3x_v2 --data kitti --split A --name
 python -B scripts/train.py --family yolov8n_s3x_v2 --data kitti --split B --name kitti_v8n_640s3xv2foldB_s2 --seed 2 \
        --teacher <runs>/kitti_v8n_640foldB_s2/last.pth
 
-# range study of plain YOLOv8n and S3x (results/KITTI.md)
+# range study of plain YOLOv8n and S3x
 python -B scripts/range_kitti.py select
 python -B scripts/range_kitti.py floor
 for step in pool track hota range stats; do python -B scripts/range_kitti.py $step --seeds 2 3 4 5; done
 
-# S3x-v2, its ablations and controls (results/V2.md, section 4; one threshold: the "base" columns)
+# S3x-v2, its ablations and controls
 S=2,3,4,5
 ARMS="--arm plain=640:$S --arm v1=640s3x:$S --arm damp=640s3xp3damp:$S --arm kd=640s3xnearkd:$S --arm v2=640s3xv2:$S
       --arm pdamp=640p3damp:$S --arm ctrl=640p3dampnearkd:$S"
@@ -230,27 +254,27 @@ for step in track eval select range; do python -B scripts/level_threshold.py $st
 python -B scripts/level_threshold.py stats --data kitti --tracker ocsort $ARMS $PAIRS
 ```
 
-- Run `range_kitti.py select` before `level_threshold.py range`. It chooses, per fold and on the training sequences'
-  GT boxes, the position cue (box height, bottom edge, or both fused; [`results/KITTI.md`](../results/KITTI.md)) and
-  the filter settings that both scripts use.
-- DSEC rows of S3x-v2 (`results/V2.md`, section 6). S3x-v2 was trained with seeds 0–2, the ablations and the damping
-  control with seeds 0 and 1.
-  - Train `dsec_v8n_416s3xv2_s<seed>` with `--family yolov8n_s3x_v2 --data dsec`. Its `--teacher` is the plain DSEC
-    run of the same seed, `<runs>/dsec_v8n_416_s<seed>/last.pth`. For seed 0, the release file
-    `release_assets/yolov8n_plain_dsec_416x320_s0.pt` works as well.
-  - The ablation runs are `dsec_v8n_416s3xp3damp_s<seed>` and `dsec_v8n_416s3xnearkd_s<seed>`, and the damping
-    control is `dsec_v8n_416p3damp_s<seed>`.
-  - Export, track, evaluate and extract the statistics as in section 3, then compare S3x-v2 with S3x:
-    `scripts/compare.py --one dsec v8n 416s3xv2 416s3x`. The shipped `results/stats/dsec` already holds these
-    statistics.
-- The per-level threshold (`efpmot.track.levels`) divides P4 / P5 scores by r, so those levels get a lower threshold.
-  It needs detections that carry their head level (`scripts/export_dets.py --with_level`) and
-  `scripts/track.py --level_r R`. S3x-v2 does not use it; the `v2+level` pair above only measures what it would add
-  (`results/V2.md`, section 3).
+- Run `range_kitti.py select` before `level_threshold.py range`. It chooses, per fold and on the training sequences,
+  the position cue and the filter settings that both scripts use.
+- **S3x-v2 on the other datasets.** The run tags are `dsec_v8n_416s3xv2_s<seed>`, `mot_v8n_416s3xv2_s<seed>`,
+  `vis_v8n_640s3xv2_s<seed>` and `bdd_v8n_416s3xv2_s<seed>`. Train them with `--family yolov8n_s3x_v2` and the
+  dataset's `--data`. The `--teacher` is the plain run of the same data and seed, for example
+  `<runs>/dsec_v8n_416_s<seed>/last.pth`; for DSEC seed 0 the release file
+  `release_assets/yolov8n_plain_dsec_416x320_s0.pt` works as well. Then follow section 5 and compare with
+  `scripts/compare.py --one dsec v8n 416s3xv2 416s3x` (on VisDrone, `--one visdrone v8n 640s3xv2 640s3x`). The
+  shipped `results/stats` already holds these statistics: seeds 0 to 2 on DSEC, seeds 0 and 1 on the others.
+- **Per-level threshold.** `efpmot.track.levels` divides P4 / P5 scores by a factor r, which gives those levels a
+  lower threshold. S3x-v2 does not use it (r = 1); the `v2+level` pair above only measures what it would add. It needs
+  `scripts/export_dets.py --with_level` and `scripts/track.py --level_r R`.
+
+## Jetson latency
+
+Export the detectors to ONNX on the PC, time the TensorRT engines on the Jetson with `bench.sh`, and parse the log
+on the PC: [`deploy/jetson`](../deploy/jetson/README.md).
 
 ## Determinism
 
-- Training seeds torch, NumPy and Python's `random` with `--seed`. cuDNN and the data-loader workers are not made
-  deterministic, so a retrained model differs from the released one in its weights. The published numbers come from the
-  runs behind the release files and `results/stats`.
-- Tracking, TrackEval and the protocol are deterministic given the detection caches.
+- Training seeds torch, NumPy and Python's `random` with `--seed`. cuDNN and the data-loader workers are not
+  deterministic, so a retrained model differs from the released one in its weights. The published numbers come from
+  the runs behind the release files and `results/stats`.
+- Tracking, TrackEval and the comparison protocol are deterministic given the detection caches.

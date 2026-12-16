@@ -573,7 +573,7 @@ def resolve_model(video: str, weights: str | None, family: str | None, hw, thr: 
         if weights is None:
             raise SystemExit("no default weights for this video: give --weights (and --family, --hw, --thr for a non-release checkpoint)")
     if not os.path.isfile(weights):
-        raise SystemExit(f"{weights} not found: download the release files into release_assets/ (README.md, 'Pretrained weights')")
+        raise SystemExit(f"{weights} not found: download the release files into release_assets/ (README.md, 'Quick start')")
     thr = thr if thr is not None else threshold_for(weights)
     if thr is None:
         raise SystemExit(f"no person threshold known for {weights}: give --thr")

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 In Ho Jeung
-"""Ground-truth geometry behind the short-side rule (docs/METHOD.md, "how many objects fall below one stride").
+"""Ground-truth geometry behind the short-side rule (docs/REPORT.md, section 1).
 
 For every annotated box: aspect ratio w / h, whether the width is the short side, and whether the short side falls below
 one P3 stride (8 px) once the frame is letterboxed to a long side of 416 and of 640 px (scale = L / max(W, H) of the

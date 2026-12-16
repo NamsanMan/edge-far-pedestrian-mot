@@ -34,7 +34,7 @@ Drift check: FP16 graphs timed again at the end of the session, interleaved.
 
 Headline (416 x 320 canvas, FP16, median): YOLOv8n 2.94 ms, YOLOv8n + S3x 3.26 ms (+11 %, close to its +11 % FLOPs); INT8 2.34 vs 2.71 ms.
 
-Other P3 designs timed in the same session (their code is not part of this repository; see `docs/EXPERIMENTS_LOG.md`):
+Other P3 designs timed in the same session (their code is not part of this repository; see `docs/REPORT.md`, section 6):
 
 | design | canvas (W x H) | precision | median [ms] |
 |---|---|---|---|
