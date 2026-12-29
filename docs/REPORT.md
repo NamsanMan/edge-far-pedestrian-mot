@@ -173,7 +173,7 @@ significant, but equivalence is not shown either (TOST, margin 1.2). No compared
 and more accurate. Only RT-DETR-L is significantly ahead, at 8 times the latency. The latencies of this table were
 timed in a second Jetson session, which is why S3x reads 3.27 ms here and 3.26 ms in section 4.4.
 
-### 4.4 Latency on a Jetson Orin Nano
+### 4.4 Latency and INT8 on a Jetson Orin Nano
 
 TensorRT 10.3, FP16, batch 1, 15 W mode. The time is the detector engine alone (median of trtexec), without
 pre-processing, NMS or tracking.
@@ -188,6 +188,64 @@ pre-processing, NMS or tracking.
 
 FLOPs are not latency: the same-FLOPs canvas is slightly faster than S3x. Scripts and all engines:
 [`deploy/jetson`](../deploy/jetson/README.md).
+
+**INT8.** Plain YOLOv8n and S3x were quantized after training, with activation ranges from 512 DSEC training frames.
+The table gives pedestrian HOTA on DSEC (ByteTrack, the protocol of section 3) and the difference from FP32 with its
+95 % interval. The detectors run from exported ONNX graphs and both use seeds 0 and 1, so the FP32 row differs
+slightly from section 4.1. The PC rows ran in onnxruntime. The last column is the engine alone on the Jetson, plain /
+S3x. It was timed in a later session with TensorRT 10.4, so FP16 reads 2.89 and 3.21 ms here and 2.94 and 3.26 ms
+above.
+
+| engine | runs on | plain | vs FP32 | S3x | vs FP32 | ms |
+|---|---|---|---|---|---|---|
+| FP32 | PC | 27.84 | | 34.04 | | |
+| FP16 | Jetson | 27.92 | +0.07 [−0.09, +0.98] | 33.89 | −0.15 [−0.48, +0.14] | 2.89 / 3.21 |
+| INT8, default Q/DQ, entropy | PC | 25.35 | −2.50 [−5.96, −1.52] | 30.21 | −3.83 [−11.44, −1.71] |  |
+| INT8, Conv-input Q/DQ, entropy | PC | 27.10 | −0.74 [−3.50, −0.00] | 30.14 | −3.90 [−11.69, −2.06] |  |
+| INT8, Conv-input Q/DQ, min-max | PC | 27.66 | −0.18 [−2.29, +0.27] | 33.04 | −0.99 [−5.05, −0.29] |  |
+| INT8, Conv-input Q/DQ, min-max | Jetson | 27.72 | −0.12 [−2.84, +0.60] | 32.98 | −1.06 [−4.11, −0.04] | 2.89 / 3.31 |
+| INT8, TensorRT calibration | Jetson | 27.38 | −0.46 [−3.20, −0.13] | 33.56 | −0.48 [−3.86, +0.99] | 2.51 / 2.76 |
+
+- **Why the first conversion lost 2.5 and 3.8 points.** By default, onnxruntime also quantizes every Conv output and
+  the DFL convolution that decodes the boxes, and entropy calibration clips the largest activations. Quantizing only
+  the Conv inputs recovered most of the loss of the plain model but none of the loss of S3x. Min-max calibration,
+  which clips nothing, brought S3x to −0.99. It was chosen on 256 other training frames: with it the scores of
+  confident pedestrians dropped by 0.03 to 0.04 on average, with entropy calibration by 0.11 to 0.13.
+- **The corrected Q/DQ graph is no faster than FP16 on the Jetson.** Its scales are fixed at the Conv inputs only, so
+  TensorRT adds 9 or 10 requantize layers. Reformat and requantize layers take 22 to 24 % of the summed layer times,
+  against 7 % in FP16.
+- **Calibration by TensorRT gives the faster engine.** With the same 512 frames and min-max ranges, it needs no
+  requantize layers and takes 13 to 14 % less time than FP16. The output layers of the head and the box decoding stay
+  in FP16. S3x keeps its gain over the plain model: +6.18 [+4.38, +10.37] in INT8 and +6.19 [+4.24, +9.19] in FP32.
+  Cars change by −0.02 and +0.39, n.s.
+- **Limits of this comparison.** The pedestrian loss of that engine is small but significant (unadjusted p 0.020 and
+  0.002). With two seeds it is not shown to stay within the 1.2 margin (TOST p 0.22 and 0.20). TensorRT marks this way
+  of calibrating as deprecated in favour of Q/DQ graphs.
+
+**Whole pipeline.** Time from a 640 x 480 frame in memory to the updated tracks: letterbox, engine, box decoding, NMS
+and one ByteTrack per class (8). The table gives the median and the 99th percentile over 500 consecutive frames of one
+DSEC sequence (seed 0, mean of two passes); FPS is from the median. Letterbox, decoding and NMS run on the CPU or on
+the GPU; the tracker always runs on the CPU. The stage times below the table come from separate runs that wait for the
+GPU after every stage.
+
+| engine | pre- and post-processing | plain [ms] | p99 | FPS | S3x [ms] | p99 | FPS |
+|---|---|---|---|---|---|---|---|
+| FP16 | CPU | 23.7 | 29.4 | 42 | 24.8 | 32.2 | 40 |
+| FP16 | GPU | 22.3 | 27.9 | 45 | 23.4 | 30.4 | 43 |
+| INT8, Conv-input Q/DQ, min-max | CPU | 23.5 | 29.6 | 43 | 25.1 | 32.4 | 40 |
+| INT8, Conv-input Q/DQ, min-max | GPU | 22.2 | 28.6 | 45 | 23.5 | 30.6 | 43 |
+| INT8, TensorRT calibration | CPU | 22.5 | 29.1 | 44 | 23.8 | 31.5 | 42 |
+| INT8, TensorRT calibration | GPU | 21.4 | 27.7 | 47 | 23.0 | 29.9 | 43 |
+
+- **Tracking is the largest part**: 12 to 13 ms on the CPU, half of the frame or more. Its assignment step ran on
+  SciPy because the device had no `lap` package.
+- **The engine takes 5 to 7 ms here, about twice its time alone.** While the tracker uses the CPU, the GPU idles and
+  its clock falls from 612 to 306 MHz. The clocks were not locked.
+- **INT8 with TensorRT calibration saves about 1 ms**: 0.9 to 1.0 ms in the engine stage and 0.4 to 1.2 ms over the
+  whole frame. The Q/DQ graph saves less than 0.3 ms for the plain model and nothing for S3x.
+- **Not included**: camera capture and image decoding.
+
+The quantization scripts and the device logs are not in the repository.
 
 ### 4.5 Thermal drone images (HIT-UAV)
 
@@ -342,8 +400,10 @@ DSEC (p 0.018), and plain YOLOv8n gained as much from it, so it was not a fix fo
   for S3x: on BDD100K it is significantly below S3x, and on DSEC, MOT17 and VisDrone it shows no gain (section 5).
   It was not trained on HIT-UAV. On DSEC its smallest pedestrians, below 25 px, are detected slightly less often
   than with S3x.
-- **Deployment.** The INT8 engines were built without calibration data, so only their latency is reported. The
-  latency of the whole pipeline with pre-processing, NMS and tracking is not measured.
+- **Deployment.** The INT8 accuracy and the latency of the whole pipeline (section 4.4) were measured on DSEC only:
+  two seeds for the accuracy, one sequence and no camera for the latency. S3x-v2 was not quantized. The INT8 rows of
+  [`results/RESULTS.md`](../results/RESULTS.md) are earlier engines built without calibration data and are latency
+  only.
 - **Demo clips** are selected best cases, not averages.
 
 ## 8. Checks and records

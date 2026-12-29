@@ -7,10 +7,10 @@ TensorRT 10.3). On the 416 x 320 canvas in FP16, plain YOLOv8n takes 2.94 ms and
 what it means are in section 4.4 of the [report](../../docs/REPORT.md).
 
 - Each value is the GPU compute time of one detector engine, timed with `trtexec` at batch 1 up to the raw head
-  output, before NMS. It is the median of a 10 s run. CPU pre-processing, NMS and tracking are not included, and the
-  whole pipeline has not been timed on the Jetson.
+  output, before NMS. It is the median of a 10 s run. CPU pre-processing, NMS and tracking are not included; section
+  4.4 of the report times the whole pipeline.
 - The INT8 engines were built with `--int8 --fp16` and no calibration set. They give the latency of an INT8 engine
-  only; no INT8 accuracy is claimed.
+  only; calibrated INT8 engines and their accuracy are in section 4.4 of the report.
 
 ## 1. Export on the PC
 

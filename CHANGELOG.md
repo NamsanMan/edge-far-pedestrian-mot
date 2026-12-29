@@ -10,6 +10,8 @@ Each version is a tag of this repository. Its weights are attached to the GitHub
   `results/stats`). Its pedestrian HOTA does not differ significantly from S3x on MOT17 and VisDrone. On BDD100K it
   is significantly lower than S3x (−1.32 / −1.34 with ByteTrack / OC-SORT). Table:
   [`docs/REPORT.md`](docs/REPORT.md), section 5.
+- **INT8 accuracy and whole-pipeline latency on a Jetson Orin Nano** (DSEC): [`docs/REPORT.md`](docs/REPORT.md),
+  section 4.4.
 
 ### Changed
 
